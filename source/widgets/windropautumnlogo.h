@@ -3,6 +3,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QTimer>
+#include <QShowEvent>
+#include <QHideEvent>
 #include <cmath>
 
 class WindropAutumnLogo : public QWidget {
@@ -26,10 +28,41 @@ public:
 
             update();
         });
-        m_timer->start(16); // ~60 FPS
+    }
+
+    void pauseAnimation() {
+        m_isPaused = true;
+        if (m_timer && m_timer->isActive()) {
+            m_timer->stop();
+        }
+    }
+
+    void resumeAnimation() {
+        m_isPaused = false;
+        if (isVisible() && m_timer && !m_timer->isActive()) {
+            m_timer->start(16); // ~60 FPS
+        }
+    }
+
+    bool isAnimating() const {
+        return m_timer && m_timer->isActive();
     }
 
 protected:
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        if (!m_isPaused && m_timer && !m_timer->isActive()) {
+            m_timer->start(16);
+        }
+    }
+
+    void hideEvent(QHideEvent *event) override {
+        QWidget::hideEvent(event);
+        if (m_timer && m_timer->isActive()) {
+            m_timer->stop();
+        }
+    }
+
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
@@ -134,9 +167,9 @@ protected:
 
 private:
     QTimer *m_timer = nullptr;
+    bool m_isPaused = false;
     double m_angleOuter = 0.0;
     double m_angleInner = 0.0;
     double m_phase = 0.0;
     double m_scale = 1.0;
 };
-

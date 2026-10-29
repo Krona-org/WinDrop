@@ -82,7 +82,6 @@ protected:
         // 3. Текст элементов
         QFont font = p.font();
         font.setPixelSize(13);
-        font.setFamily("Segoe UI");
 
         for (size_t i = 0; i < m_items.size(); ++i) {
             QRectF textRect(4.0 + i * m_itemWidth, 0, m_itemWidth, height());

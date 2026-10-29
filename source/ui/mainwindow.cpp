@@ -1,6 +1,10 @@
 #include "mainwindow.h"
 #include "localsendtheme.h"
 #include "windropautumnlogo.h"
+#include "dropoverlaywidget.h"
+#include "transfercardwidget.h"
+#include "titlebarwidget.h"
+#include "devicecardwidget.h"
 #include "messageinputdialog.h"
 #include "toggleswitch.h"
 #include "animatedstackedwidget.h"
@@ -11,18 +15,30 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QMessageBox>
-#include <QDateTime>
+#include <QMimeData>
+#include <QFileInfo>
 #include <QGraphicsOpacityEffect>
 #include <QPropertyAnimation>
 #include <QEasingCurve>
 #include <QScrollArea>
+#include <QPainter>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <windowsx.h>
+#endif
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle("WinDrop");
-    resize(1020, 680);
-    setMinimumSize(850, 550);
+    resize(1040, 700);
+    setMinimumSize(860, 560);
+
+    // Поддержка безрамочного окна со скруглениями и прозрачным фоном
+    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint);
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAcceptDrops(true);
 
     // Загрузка осенней фоновой картины
     m_bgPixmap.load(":/resources/images/autumn_bg.jpg");
@@ -31,13 +47,14 @@ MainWindow::MainWindow(QWidget *parent)
 
     // Тестовые устройства в сети
     m_devices = {
-        {"d1", "Бодрый Апельсин", "192.168.1.42", "Windows", "💻", true, false},
-        {"d2", "Быстрый Сокол", "192.168.1.18", "Android", "📱", true, false}
+        {"d1", "Бодрый Апельсин (ПК)", "192.168.1.42", "Windows", "💻", true, false},
+        {"d2", "Быстрый Сокол (Телефон)", "192.168.1.18", "Android", "📱", true, false},
+        {"d3", "Золотой Дуб (Ноутбук)", "192.168.1.89", "Windows", "💻", true, false}
     };
 
     setupUI();
 
-    // Показываем вкладку "Получить" (Receive) по умолчанию при старте
+    // Показываем вкладку "Получить" (Receive) по умолчанию
     switchNavTab(0);
 }
 
@@ -45,18 +62,161 @@ MainWindow::~MainWindow()
 {
 }
 
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+
+    // Кэшируем отмасштабированный фон только при изменении размера окна!
+    if (!m_bgPixmap.isNull()) {
+        m_cachedBg = m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    }
+
+    if (m_dropOverlay && centralWidget()) {
+        m_dropOverlay->setGeometry(centralWidget()->rect());
+    }
+}
+
 void MainWindow::paintEvent(QPaintEvent *event)
 {
     QMainWindow::paintEvent(event);
 
     QPainter p(this);
-    if (!m_bgPixmap.isNull()) {
-        // Отрисовка масштабируемого фона с сохранением пропорций и заполнением
-        p.drawPixmap(rect(), m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+    p.setRenderHint(QPainter::Antialiasing);
 
-        // Затемняющий оверлей для идеальной читаемости интерфейса
-        p.fillRect(rect(), QColor(10, 14, 12, 110));
+    if (!m_cachedBg.isNull()) {
+        // Отрисовка заранее закэшированного масштабированного фона со скруглёнными углами окна
+        QPainterPath path;
+        path.addRoundedRect(rect(), 16, 16);
+        p.setClipPath(path);
+        p.drawPixmap(0, 0, m_cachedBg);
+
+        // Затемняющий оверлей для идеальной контрастности текста
+        p.fillRect(rect(), QColor(10, 14, 12, 135));
     }
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) {
+        if (isMinimized()) {
+            if (m_logoWidget) m_logoWidget->pauseAnimation();
+        } else {
+            if (m_pagesStack && m_pagesStack->currentIndex() == 0 && m_logoWidget) {
+                m_logoWidget->resumeAnimation();
+            }
+        }
+
+        if (m_titleBar) {
+            m_titleBar->updateMaximizeButton(isMaximized());
+        }
+    }
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasText()) {
+        event->acceptProposedAction();
+        if (m_dropOverlay && centralWidget()) {
+            m_dropOverlay->setGeometry(centralWidget()->rect());
+            m_dropOverlay->show();
+            m_dropOverlay->raise();
+        }
+    }
+}
+
+void MainWindow::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasText()) {
+        event->acceptProposedAction();
+    }
+}
+
+void MainWindow::dragLeaveEvent(QDragLeaveEvent *event)
+{
+    if (m_dropOverlay) {
+        m_dropOverlay->hide();
+    }
+    event->accept();
+}
+
+void MainWindow::dropEvent(QDropEvent *event)
+{
+    if (m_dropOverlay) {
+        m_dropOverlay->hide();
+    }
+
+    const QMimeData *mime = event->mimeData();
+    if (mime->hasUrls()) {
+        m_selectedPayload.clear();
+        const QList<QUrl> urls = mime->urls();
+        for (const QUrl &url : urls) {
+            QString localPath = url.toLocalFile();
+            if (!localPath.isEmpty()) {
+                QFileInfo fi(localPath);
+                PayloadType type = fi.isDir() ? PayloadType::Folder : PayloadType::File;
+                QString sizeStr = fi.isDir() ? "Папка" : QString::number(fi.size() / 1024.0, 'f', 1) + " KB";
+                m_selectedPayload.push_back({
+                    QString("drop_%1").arg(m_selectedPayload.size()),
+                    fi.fileName(),
+                    sizeStr,
+                    type,
+                    ""
+                });
+            }
+        }
+
+        if (!m_selectedPayload.empty()) {
+            switchNavTab(1); // Переключаемся на экран отправки
+            updateSelectionVisibility();
+        }
+        event->acceptProposedAction();
+    } else if (mime->hasText()) {
+        QString text = mime->text().trimmed();
+        if (!text.isEmpty()) {
+            m_selectedPayload.clear();
+            m_selectedPayload.push_back({
+                "id_drop_text",
+                "Текстовое сообщение",
+                QString::number(text.toUtf8().size()) + " байт",
+                PayloadType::Text,
+                text
+            });
+            switchNavTab(1);
+            updateSelectionVisibility();
+        }
+        event->acceptProposedAction();
+    }
+}
+
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
+{
+#ifdef Q_OS_WIN
+    if (eventType == "windows_generic_MSG") {
+        MSG *msg = static_cast<MSG*>(message);
+        if (msg->message == WM_NCHITTEST) {
+            POINT pt = { GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam) };
+            RECT rc;
+            GetWindowRect(msg->hwnd, &rc);
+
+            const int border = 8;
+            bool left = pt.x >= rc.left && pt.x < rc.left + border;
+            bool right = pt.x < rc.right && pt.x >= rc.right - border;
+            bool top = pt.y >= rc.top && pt.y < rc.top + border;
+            bool bottom = pt.y < rc.bottom && pt.y >= rc.bottom - border;
+
+            if (top && left) { *result = HTTOPLEFT; return true; }
+            if (top && right) { *result = HTTOPRIGHT; return true; }
+            if (bottom && left) { *result = HTBOTTOMLEFT; return true; }
+            if (bottom && right) { *result = HTBOTTOMRIGHT; return true; }
+            if (left) { *result = HTLEFT; return true; }
+            if (right) { *result = HTRIGHT; return true; }
+            if (top) { *result = HTTOP; return true; }
+            if (bottom) { *result = HTBOTTOM; return true; }
+        }
+    }
+#endif
+    return QMainWindow::nativeEvent(eventType, message, result);
 }
 
 void MainWindow::setupUI()
@@ -65,18 +225,29 @@ void MainWindow::setupUI()
     central->setObjectName("centralWidget");
     setCentralWidget(central);
 
-    auto *root = new QHBoxLayout(central);
-    root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(0);
+    auto *mainVBox = new QVBoxLayout(central);
+    mainVBox->setContentsMargins(0, 0, 0, 0);
+    mainVBox->setSpacing(0);
 
-    setupSidebar(root);
+    // Кастомный заголовок окна (Custom TitleBar)
+    m_titleBar = new TitleBarWidget(this);
+    mainVBox->addWidget(m_titleBar);
+
+    auto *contentRow = new QHBoxLayout();
+    contentRow->setContentsMargins(0, 0, 0, 0);
+    contentRow->setSpacing(0);
+
+    setupSidebar(contentRow);
 
     m_pagesStack = new AnimatedStackedWidget(this);
     m_pagesStack->addWidget(createReceiveView());   // 0: Получить
     m_pagesStack->addWidget(createSendView());      // 1: Отправить
     m_pagesStack->addWidget(createSettingsView());  // 2: Настройки
 
-    root->addWidget(m_pagesStack, 1);
+    contentRow->addWidget(m_pagesStack, 1);
+    mainVBox->addLayout(contentRow, 1);
+
+    m_dropOverlay = new DropOverlayWidget(central);
 }
 
 void MainWindow::setupSidebar(QHBoxLayout *root)
@@ -86,15 +257,15 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     sidebar->setFixedWidth(230);
 
     auto *layout = new QVBoxLayout(sidebar);
-    layout->setContentsMargins(24, 28, 20, 24);
-    layout->setSpacing(12);
+    layout->setContentsMargins(22, 24, 18, 24);
+    layout->setSpacing(10);
 
     // Заголовок WinDrop
     auto *logoTitle = new QLabel("WinDrop", sidebar);
     logoTitle->setObjectName("appBrandTitle");
     layout->addWidget(logoTitle);
 
-    layout->addSpacing(32);
+    layout->addSpacing(28);
 
     // Кнопка 1: Получить (с Wi-Fi значком)
     m_tabReceiveBtn = new QPushButton("  Получить", sidebar);
@@ -104,7 +275,7 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     m_tabReceiveBtn->setCheckable(true);
     m_tabReceiveBtn->setCursor(Qt::PointingHandCursor);
 
-    // Кнопка 2: Отправить (с иконкой самолетика/стрелочки)
+    // Кнопка 2: Отправить (с иконкой самолетика)
     m_tabSendBtn = new QPushButton("  Отправить", sidebar);
     m_tabSendBtn->setIcon(QIcon(":/resources/icons/send.svg"));
     m_tabSendBtn->setIconSize(QSize(20, 20));
@@ -140,51 +311,66 @@ void MainWindow::switchNavTab(int index)
     m_tabSendBtn->setChecked(index == 1);
     m_tabSettingsBtn->setChecked(index == 2);
     m_pagesStack->slideToPage(index);
+
+    // Оптимизация: запускаем таймер логотипа только когда открыт экран "Получить"
+    if (m_logoWidget) {
+        if (index == 0) {
+            m_logoWidget->resumeAnimation();
+        } else {
+            m_logoWidget->pauseAnimation();
+        }
+    }
 }
 
-// ----------------- ЭКРАН: ПОЛУЧИТЬ (Скриншот 1) -----------------
+// ----------------- ЭКРАН: ПОЛУЧИТЬ -----------------
 QWidget* MainWindow::createReceiveView()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(40, 24, 40, 36);
+    layout->setContentsMargins(40, 20, 40, 32);
 
-    // Верхняя панель иконок (История, Инфо) в правом углу
+    // Верхняя панель иконок (История, Инфо) векторными SVG-иконками
     auto *topRow = new QHBoxLayout();
     topRow->addStretch();
 
-    auto *btnHistory = new QPushButton("🕒", page);
+    auto *btnHistory = new QPushButton(page);
+    btnHistory->setIcon(QIcon(":/resources/icons/history.svg"));
+    btnHistory->setIconSize(QSize(18, 18));
     btnHistory->setProperty("class", "iconActionBtn");
-    btnHistory->setToolTip("История");
+    btnHistory->setToolTip("История передач");
+    btnHistory->setCursor(Qt::PointingHandCursor);
     topRow->addWidget(btnHistory);
 
-    auto *btnInfo = new QPushButton("ℹ", page);
+    auto *btnInfo = new QPushButton(page);
+    btnInfo->setIcon(QIcon(":/resources/icons/info.svg"));
+    btnInfo->setIconSize(QSize(18, 18));
     btnInfo->setProperty("class", "iconActionBtn");
-    btnInfo->setToolTip("О программе");
+    btnInfo->setToolTip("О программе WinDrop");
+    btnInfo->setCursor(Qt::PointingHandCursor);
     topRow->addWidget(btnInfo);
 
     layout->addLayout(topRow);
     layout->addStretch(2);
 
-    // Центральный круговой осенний логотип WinDrop ("Капля ветра и осени")
-    auto *logoWidget = new WindropAutumnLogo(page);
-    layout->addWidget(logoWidget, 0, Qt::AlignCenter);
+    // Центральный круговой осенний логотип WinDrop
+    m_logoWidget = new WindropAutumnLogo(page);
+    layout->addWidget(m_logoWidget, 0, Qt::AlignCenter);
 
     layout->addSpacing(20);
 
-    // Название псевдонима: WinDrop Node
+    // Имя устройства
     m_aliasLabel = new QLabel("WinDrop Master", page);
-    m_aliasLabel->setStyleSheet("font-size: 34px; font-weight: 600; color: #FFFFFF; font-family: 'Segoe UI', sans-serif;");
+    m_aliasLabel->setStyleSheet("font-size: 32px; font-weight: 700; color: #FFFFFF; letter-spacing: -0.3px;");
     layout->addWidget(m_aliasLabel, 0, Qt::AlignCenter);
 
-    // Номер LAN #101
-    m_hashLabel = new QLabel("LAN #101 #1", page);
-    m_hashLabel->setStyleSheet("font-size: 16px; color: #F5A644; font-weight: 500;");
+    // LAN статус
+    m_hashLabel = new QLabel("LAN #101 #1 • Готов к получению", page);
+    m_hashLabel->setStyleSheet("font-size: 14px; color: #F5A644; font-weight: 500;");
     layout->addWidget(m_hashLabel, 0, Qt::AlignCenter);
 
     layout->addStretch(3);
 
-    // Переключатель "Быстрое сохранение" внизу с плавной анимацией скользящей плашки
+    // Переключатель "Быстрое сохранение" с плавной анимацией
     auto *saveTitle = new QLabel("Быстрое сохранение", page);
     saveTitle->setStyleSheet("font-size: 13px; color: #DEE3E0;");
     layout->addWidget(saveTitle, 0, Qt::AlignCenter);
@@ -195,21 +381,21 @@ QWidget* MainWindow::createReceiveView()
     return page;
 }
 
-// ----------------- ЭКРАН: ОТПРАВИТЬ (Скриншоты 2, 3, 4) -----------------
+// ----------------- ЭКРАН: ОТПРАВИТЬ -----------------
 QWidget* MainWindow::createSendView()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(40, 36, 40, 24);
-    layout->setSpacing(16);
+    layout->setContentsMargins(40, 24, 40, 24);
+    layout->setSpacing(14);
 
-    // 1. БЛОК ВЫБОРКИ (Виджет 4 плиток: [Файл] [Папка] [Текст] [Вставить]) - скриншот 2
+    // 1. БЛОК ВЫБОРКИ (Виджет 4 плиток: [Файл] [Папка] [Текст] [Вставить])
     m_pickerSection = new QWidget(page);
     auto *pickerLayout = new QVBoxLayout(m_pickerSection);
     pickerLayout->setContentsMargins(0, 0, 0, 0);
     pickerLayout->setSpacing(12);
 
-    auto *pickerTitle = new QLabel("Выборка", m_pickerSection);
+    auto *pickerTitle = new QLabel("Выборка данных", m_pickerSection);
     pickerTitle->setProperty("class", "sectionHeader");
     pickerLayout->addWidget(pickerTitle);
 
@@ -237,7 +423,7 @@ QWidget* MainWindow::createSendView()
 
     layout->addWidget(m_pickerSection);
 
-    // 2. КАРТОЧКА ВЫБОРКИ (когда файлы выбраны) - скриншот 4
+    // 2. КАРТОЧКА ВЫБОРКИ (когда файлы выбраны или перетащены)
     m_selectionCard = new QFrame(page);
     m_selectionCard->setProperty("class", "selectionCard");
     auto *selCardLayout = new QVBoxLayout(m_selectionCard);
@@ -245,12 +431,12 @@ QWidget* MainWindow::createSendView()
     selCardLayout->setSpacing(8);
 
     auto *selTopRow = new QHBoxLayout();
-    auto *selTitle = new QLabel("Выборка", m_selectionCard);
+    auto *selTitle = new QLabel("Выбранные элементы", m_selectionCard);
     selTitle->setProperty("class", "sectionHeader");
     selTopRow->addWidget(selTitle);
     selTopRow->addStretch();
 
-    // Крестик закрытия/очистки выборки в правом верхнем углу (скриншот 4)
+    // Крестик закрытия/очистки выборки в правом верхнем углу
     auto *btnCloseSel = new QPushButton("✕", m_selectionCard);
     btnCloseSel->setStyleSheet("background: transparent; border: none; font-size: 16px; color: #DEE3E0; font-weight: bold;");
     btnCloseSel->setCursor(Qt::PointingHandCursor);
@@ -266,7 +452,7 @@ QWidget* MainWindow::createSendView()
     m_selectionSizeLabel->setStyleSheet("color: #DEE3E0; font-size: 13.5px;");
     selCardLayout->addWidget(m_selectionSizeLabel);
 
-    // Превью миниатюры с аккуратной векторной иконкой (скриншот)
+    // Превью миниатюры
     m_thumbnailPreview = new QLabel(m_selectionCard);
     m_thumbnailPreview->setFixedSize(50, 42);
     m_thumbnailPreview->setAlignment(Qt::AlignCenter);
@@ -274,73 +460,44 @@ QWidget* MainWindow::createSendView()
     m_thumbnailPreview->setStyleSheet("background-color: #243530; border-radius: 8px; border: 1px solid #334943;");
     selCardLayout->addWidget(m_thumbnailPreview);
 
-    // Кнопки [Редактировать] и [+ Добавить] внизу карточки
+    // Кнопки [Редактировать] и [+ Добавить]
     auto *selBottomRow = new QHBoxLayout();
-    selBottomRow->setSpacing(12);
     selBottomRow->addStretch();
 
     auto *btnEdit = new QPushButton("Редактировать", m_selectionCard);
+    btnEdit->setProperty("class", "textActionBtn");
     btnEdit->setCursor(Qt::PointingHandCursor);
-    btnEdit->setStyleSheet(
-        "QPushButton {"
-        "  background: transparent;"
-        "  border: 1px solid rgba(255, 255, 255, 0.15);"
-        "  color: #F8B368;"
-        "  font-size: 13.5px;"
-        "  font-weight: 600;"
-        "  padding: 8px 18px;"
-        "  border-radius: 18px;"
-        "}"
-        "QPushButton:hover {"
-        "  background-color: rgba(255, 255, 255, 0.08);"
-        "  color: #FFC98A;"
-        "  border-color: rgba(245, 166, 68, 0.45);"
-        "}"
-    );
     connect(btnEdit, &QPushButton::clicked, this, &MainWindow::onSelectFile);
     selBottomRow->addWidget(btnEdit);
 
     auto *btnAdd = new QPushButton("＋ Добавить", m_selectionCard);
+    btnAdd->setProperty("class", "amberPillBtn");
     btnAdd->setCursor(Qt::PointingHandCursor);
-    btnAdd->setStyleSheet(
-        "QPushButton {"
-        "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F5A644, stop:1 #E06C2B);"
-        "  color: #241407;"
-        "  border: 1px solid rgba(255, 255, 255, 0.2);"
-        "  border-radius: 18px;"
-        "  padding: 8px 22px;"
-        "  font-size: 13.5px;"
-        "  font-weight: 700;"
-        "}"
-        "QPushButton:hover {"
-        "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB75E, stop:1 #ED7B38);"
-        "  border-color: rgba(255, 255, 255, 0.35);"
-        "}"
-        "QPushButton:pressed {"
-        "  background-color: #CC581A;"
-        "}"
-    );
     connect(btnAdd, &QPushButton::clicked, this, &MainWindow::onSelectFile);
     selBottomRow->addWidget(btnAdd);
 
     selCardLayout->addLayout(selBottomRow);
     layout->addWidget(m_selectionCard);
 
-    layout->addSpacing(12);
+    // 3. ПЛАШКА АКТИВНОЙ ПЕРЕДАЧИ (Transfer Progress Card)
+    m_transferCard = new TransferCardWidget(page);
+    layout->addWidget(m_transferCard);
 
-    // 3. СЕКЦИЯ: Устройства поблизости (скриншот 2, 3)
+    layout->addSpacing(8);
+
+    // 4. СЕКЦИЯ: Устройства поблизости
     auto *devHeaderRow = new QHBoxLayout();
     auto *devTitle = new QLabel("Устройства поблизости", page);
     devTitle->setProperty("class", "sectionHeader");
     devHeaderRow->addWidget(devTitle);
     devHeaderRow->addSpacing(16);
 
-    // Иконки в строке заголовка: [Обновить] [Ручной ввод/Радар] [Избранное] [Настройки] (скриншот 2, 3)
+    // Векторные иконки в строке заголовка
     auto *btnReload = new QPushButton(page);
     btnReload->setIcon(QIcon(":/resources/icons/refresh.svg"));
     btnReload->setIconSize(QSize(18, 18));
     btnReload->setProperty("class", "iconActionBtn");
-    btnReload->setToolTip("Поиск устройств");
+    btnReload->setToolTip("Поиск устройств в сети");
     connect(btnReload, &QPushButton::clicked, this, &MainWindow::onRefreshDevices);
 
     auto *btnManual = new QPushButton(page);
@@ -353,7 +510,7 @@ QWidget* MainWindow::createSendView()
     btnFav->setIcon(QIcon(":/resources/icons/heart.svg"));
     btnFav->setIconSize(QSize(18, 18));
     btnFav->setProperty("class", "iconActionBtn");
-    btnFav->setToolTip("Избранное");
+    btnFav->setToolTip("Избранные устройства");
 
     auto *btnDevSet = new QPushButton(page);
     btnDevSet->setIcon(QIcon(":/resources/icons/settings.svg"));
@@ -369,7 +526,7 @@ QWidget* MainWindow::createSendView()
 
     layout->addLayout(devHeaderRow);
 
-    // 4. Карточка устройства (как плашка на скриншоте 2 и 4)
+    // 5. Список карточек устройств
     auto *devicesContainer = new QWidget(page);
     m_devicesListLayout = new QVBoxLayout(devicesContainer);
     m_devicesListLayout->setContentsMargins(0, 0, 0, 0);
@@ -380,7 +537,7 @@ QWidget* MainWindow::createSendView()
 
     layout->addStretch();
 
-    // 5. Блок "Устранение неисправностей" внизу (скриншот 2, 4)
+    // 6. Блок "Устранение неисправностей" внизу
     auto *hintLayout = new QVBoxLayout();
     hintLayout->setAlignment(Qt::AlignCenter);
     hintLayout->setSpacing(6);
@@ -390,7 +547,7 @@ QWidget* MainWindow::createSendView()
     troubleLink->setCursor(Qt::PointingHandCursor);
     hintLayout->addWidget(troubleLink, 0, Qt::AlignCenter);
 
-    auto *troubleHint = new QLabel("Пожалуйста, убедитесь, что получатель находится в той же Wi-Fi сети, что и отправитель.", page);
+    auto *troubleHint = new QLabel("Убедитесь, что получатель находится в той же Wi-Fi сети, что и отправитель.", page);
     troubleHint->setObjectName("troubleshootHint");
     hintLayout->addWidget(troubleHint, 0, Qt::AlignCenter);
 
@@ -403,46 +560,19 @@ QWidget* MainWindow::createSendView()
 
 void MainWindow::populateDeviceCards()
 {
-    // Очищаем
+    // Очищаем предыдущие виджеты
     QLayoutItem *item;
     while ((item = m_devicesListLayout->takeAt(0)) != nullptr) {
-        delete item->widget();
+        if (item->widget()) {
+            item->widget()->deleteLater();
+        }
         delete item;
     }
 
+    // Добавляем интерактивные DeviceCardWidget
     for (const auto &dev : m_devices) {
-        auto *card = new QFrame(this);
-        card->setProperty("class", "deviceBannerCard");
-        card->setCursor(Qt::PointingHandCursor);
-        card->setFixedHeight(72);
-
-        auto *hLayout = new QHBoxLayout(card);
-        hLayout->setContentsMargins(18, 12, 18, 12);
-        hLayout->setSpacing(14);
-
-        // Иконка устройства (смартфон / ПК) как на скриншотах 2, 4
-        auto *devIcon = new QLabel(card);
-        QString devIconPath = (dev.deviceType == "Android" || dev.deviceType == "iOS") ? ":/resources/icons/phone.svg" : ":/resources/icons/laptop.svg";
-        devIcon->setPixmap(QIcon(devIconPath).pixmap(24, 24));
-        hLayout->addWidget(devIcon);
-
-        auto *devInfo = new QVBoxLayout();
-        devInfo->setSpacing(2);
-        auto *name = new QLabel(dev.alias, card);
-        name->setStyleSheet("font-weight: 600; font-size: 14px; color: #FFFFFF;");
-        auto *ip = new QLabel(dev.ip, card);
-        ip->setStyleSheet("font-size: 12px; color: #7B8A85;");
-        devInfo->addWidget(name);
-        devInfo->addWidget(ip);
-        hLayout->addLayout(devInfo, 1);
-
-        auto *sendHint = new QLabel("Отправить", card);
-        sendHint->setStyleSheet("color: #74D4C0; font-weight: 600; font-size: 12.5px;");
-        hLayout->addWidget(sendHint);
-
-        // Клик по устройству инициирует отправку
-        connect(card, &QFrame::customContextMenuRequested, this, [](){});
-        // Добавляем клик
+        auto *card = new DeviceCardWidget(dev, this);
+        connect(card, &DeviceCardWidget::sendRequested, this, &MainWindow::onDeviceClicked);
         m_devicesListLayout->addWidget(card);
     }
 }
@@ -455,7 +585,7 @@ void MainWindow::updateSelectionVisibility(bool animated)
         m_selectionCountLabel->setText(QString("Файлов: %1").arg(m_selectedPayload.size()));
         m_selectionSizeLabel->setText(QString("Размер: %1").arg(m_selectedPayload[0].sizeStr));
 
-        // Выбираем правильную векторную иконку в зависимости от типа полезной нагрузки
+        // Выбираем векторную иконку по типу
         QString iconRes = ":/resources/icons/file.svg";
         if (m_selectedPayload[0].type == PayloadType::Folder) iconRes = ":/resources/icons/folder.svg";
         else if (m_selectedPayload[0].type == PayloadType::Text || m_selectedPayload[0].type == PayloadType::Clipboard) iconRes = ":/resources/icons/text.svg";
@@ -543,7 +673,6 @@ void MainWindow::onSelectFolder()
 
 void MainWindow::onSelectText()
 {
-    // Открываем модальное окно точь-в-точь как на Скриншоте 5
     MessageInputDialog dlg(this);
     if (dlg.exec() == QDialog::Accepted) {
         QString text = dlg.getMessageText();
@@ -586,8 +715,24 @@ void MainWindow::onClearSelection()
     updateSelectionVisibility();
 }
 
-void MainWindow::onDeviceClicked(const QString &)
+void MainWindow::onDeviceClicked(const QString &deviceId)
 {
+    auto it = std::find_if(m_devices.begin(), m_devices.end(), [&](const DeviceItem &d) {
+        return d.id == deviceId;
+    });
+
+    if (it == m_devices.end()) return;
+
+    if (m_selectedPayload.empty()) {
+        QMessageBox::information(this, "WinDrop",
+            QString("Сначала выберите файл, папку или введите текст, затем нажмите «Отправить» на карточке %1.").arg(it->alias));
+        return;
+    }
+
+    // Запуск процесса передачи с визуальным прогресс-баром
+    if (m_transferCard) {
+        m_transferCard->startTransfer(it->alias, m_selectedPayload[0].name, m_selectedPayload[0].sizeStr);
+    }
 }
 
 void MainWindow::onRefreshDevices()
@@ -595,7 +740,7 @@ void MainWindow::onRefreshDevices()
     populateDeviceCards();
 }
 
-// ----------------- ЭКРАН: НАСТРОЙКИ (Скриншоты 6, 7) -----------------
+// ----------------- ЭКРАН: НАСТРОЙКИ -----------------
 QWidget* MainWindow::createSettingsView()
 {
     auto *page = new QWidget(this);
@@ -620,7 +765,6 @@ QWidget* MainWindow::createSettingsView()
 
     layout->addSpacing(12);
 
-    // Функция-хелпер для строки настройки: левый текст, правый контрол
     auto createRow = [](const QString &text, QWidget *control, QWidget *parent) -> QWidget* {
         auto *row = new QWidget(parent);
         auto *hLayout = new QHBoxLayout(row);
@@ -658,7 +802,7 @@ QWidget* MainWindow::createSettingsView()
     cgLayout->addWidget(createRow("Язык", btnLang, cardGeneral));
 
     auto *swTray = new ToggleSwitch(false, cardGeneral);
-    cgLayout->addWidget(createRow("Сворачивать в системный трей/строку меню при закрытии", swTray, cardGeneral));
+    cgLayout->addWidget(createRow("Сворачивать в системный трей при закрытии", swTray, cardGeneral));
 
     auto *swAutostart = new ToggleSwitch(false, cardGeneral);
     cgLayout->addWidget(createRow("Автозагрузка", swAutostart, cardGeneral));
@@ -723,11 +867,14 @@ QWidget* MainWindow::createSettingsView()
     btnRefreshServer->setIconSize(QSize(16, 16));
     btnRefreshServer->setProperty("class", "iconActionBtn");
     btnRefreshServer->setFixedSize(36, 36);
+    btnRefreshServer->setToolTip("Перезапустить сервер");
 
-    auto *btnStopServer = new QPushButton("■", serverControls);
+    auto *btnStopServer = new QPushButton(serverControls);
+    btnStopServer->setIcon(QIcon(":/resources/icons/stop.svg"));
+    btnStopServer->setIconSize(QSize(16, 16));
     btnStopServer->setProperty("class", "iconActionBtn");
-    btnStopServer->setStyleSheet("color: #F8B368; font-size: 14px; font-weight: bold;");
     btnStopServer->setFixedSize(36, 36);
+    btnStopServer->setToolTip("Остановить сервер");
 
     scLayout->addWidget(btnRefreshServer);
     scLayout->addWidget(btnStopServer);

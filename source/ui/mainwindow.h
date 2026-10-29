@@ -8,12 +8,21 @@
 #include <QFrame>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QPixmap>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDragLeaveEvent>
+#include <QDropEvent>
+#include <QResizeEvent>
 #include <vector>
 
 #include "localsendmodels.h"
-#include <QPixmap>
 
 class AnimatedStackedWidget;
+class WindropAutumnLogo;
+class DropOverlayWidget;
+class TransferCardWidget;
+class TitleBarWidget;
 
 class MainWindow : public QMainWindow
 {
@@ -35,10 +44,23 @@ private slots:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
 
 private:
     QPixmap m_bgPixmap;
+    QPixmap m_cachedBg;
+
+    TitleBarWidget *m_titleBar = nullptr;
+    DropOverlayWidget *m_dropOverlay = nullptr;
     AnimatedStackedWidget *m_pagesStack = nullptr;
+    WindropAutumnLogo *m_logoWidget = nullptr;
+    TransferCardWidget *m_transferCard = nullptr;
 
     // Кнопки левого сайдбара
     QPushButton *m_tabReceiveBtn = nullptr;

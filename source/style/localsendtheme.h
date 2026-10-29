@@ -1,5 +1,20 @@
 #pragma once
 #include <QString>
+#include <QColor>
+
+namespace ThemeColors {
+    inline constexpr const char* AccentGold        = "#F8B368";
+    inline constexpr const char* AccentOrange      = "#F5A644";
+    inline constexpr const char* AccentCopper      = "#E06C2B";
+    inline constexpr const char* AccentCopperDark  = "#BE551E";
+    inline constexpr const char* TextPrimary       = "#EDE8E3";
+    inline constexpr const char* TextSecondary     = "#A89F95";
+    inline constexpr const char* TextMuted         = "#7B8A85";
+    inline constexpr const char* GlassBg           = "rgba(18, 24, 21, 0.75)";
+    inline constexpr const char* GlassBgHover      = "rgba(28, 38, 33, 0.88)";
+    inline constexpr const char* GlassBorder       = "rgba(255, 255, 255, 0.12)";
+    inline constexpr const char* GlassBorderHover  = "rgba(245, 166, 68, 0.50)";
+}
 
 class LocalSendTheme {
 public:
@@ -18,17 +33,53 @@ public:
             }
 
             QWidget#centralWidget {
+                background-color: rgba(14, 18, 16, 0.92);
+                border-radius: 16px;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+            }
+
+            /* Кастомный заголовок окна */
+            #customTitleBar {
+                background-color: rgba(10, 14, 12, 0.95);
+                border-top-left-radius: 16px;
+                border-top-right-radius: 16px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            }
+
+            #titleBarTitle {
+                font-size: 13px;
+                font-weight: 600;
+                color: #D6CCC2;
+                letter-spacing: 0.3px;
+            }
+
+            QPushButton.titleBarBtn {
                 background: transparent;
+                border: none;
+                border-radius: 6px;
+                min-width: 34px;
+                min-height: 28px;
+                max-width: 34px;
+                max-height: 28px;
+            }
+
+            QPushButton.titleBarBtn:hover {
+                background-color: rgba(255, 255, 255, 0.09);
+            }
+
+            QPushButton#titleBarBtnClose:hover {
+                background-color: #E81123;
             }
 
             /* Левый сайдбар навигации: полупрозрачное темное стекло с тонкой серой каймой */
             #sidebarRail {
-                background-color: rgba(12, 16, 14, 0.84);
+                background-color: rgba(12, 16, 14, 0.88);
                 border-right: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom-left-radius: 16px;
             }
 
             #appBrandTitle {
-                font-size: 26px;
+                font-size: 24px;
                 font-weight: 800;
                 color: #FFFFFF;
                 letter-spacing: -0.5px;
@@ -38,10 +89,10 @@ public:
             QPushButton.navTabBtn {
                 background-color: transparent;
                 border: 1px solid transparent;
-                border-radius: 20px;
-                padding: 11px 18px;
+                border-radius: 18px;
+                padding: 10px 18px;
                 text-align: left;
-                font-size: 14px;
+                font-size: 13.5px;
                 font-weight: 500;
                 color: #D6CCC2;
             }
@@ -65,8 +116,8 @@ public:
                 font-size: 15px;
                 font-weight: 700;
                 color: #F8B368;
-                margin-top: 16px;
-                margin-bottom: 8px;
+                margin-top: 14px;
+                margin-bottom: 6px;
             }
 
             QLabel.sectionHeader {
@@ -76,27 +127,27 @@ public:
             }
 
             QLabel.settingItemLabel {
-                font-size: 14px;
+                font-size: 13.5px;
                 color: #E6DFD8;
             }
 
             /* Карточки устройств и выборки: Frosted Glass с серой полупрозрачной обводкой */
             QFrame.selectionCard, QFrame.deviceBannerCard {
-                background-color: rgba(18, 24, 21, 0.72);
+                background-color: rgba(18, 24, 21, 0.75);
                 border-radius: 16px;
                 border: 1px solid rgba(255, 255, 255, 0.12);
             }
 
             QFrame.deviceBannerCard:hover {
-                background-color: rgba(26, 34, 30, 0.85);
-                border: 1px solid rgba(245, 166, 68, 0.45);
+                background-color: rgba(28, 38, 33, 0.90);
+                border: 1px solid rgba(245, 166, 68, 0.50);
             }
 
             QPushButton.settingButton {
                 background-color: transparent;
                 border: none;
                 padding: 4px 6px;
-                font-size: 14px;
+                font-size: 13.5px;
                 font-weight: 500;
                 color: #EDE8E3;
             }
@@ -143,7 +194,7 @@ public:
             }
 
             /* Осенняя акцентная кнопка (Gold Amber Pill) */
-            QPushButton.mintPillBtn, QPushButton#btnAddFile {
+            QPushButton.amberPillBtn, QPushButton.mintPillBtn, QPushButton#btnAddFile {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F5A644, stop:1 #E06C2B);
                 color: #241407;
                 border: 1px solid rgba(255, 255, 255, 0.2);
@@ -153,12 +204,12 @@ public:
                 font-weight: 700;
             }
 
-            QPushButton.mintPillBtn:hover, QPushButton#btnAddFile:hover {
+            QPushButton.amberPillBtn:hover, QPushButton.mintPillBtn:hover, QPushButton#btnAddFile:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB75E, stop:1 #ED7B38);
                 border-color: rgba(255, 255, 255, 0.35);
             }
 
-            QPushButton.mintPillBtn:pressed, QPushButton#btnAddFile:pressed {
+            QPushButton.amberPillBtn:pressed, QPushButton.mintPillBtn:pressed, QPushButton#btnAddFile:pressed {
                 background-color: #CC581A;
             }
 
@@ -203,6 +254,26 @@ public:
             QLabel#troubleshootHint {
                 color: #A89F95;
                 font-size: 12.5px;
+            }
+
+            /* Плашка активной передачи */
+            QFrame#transferCard {
+                background-color: rgba(22, 30, 26, 0.92);
+                border-radius: 16px;
+                border: 1px solid rgba(245, 166, 68, 0.50);
+            }
+
+            QProgressBar#transferProgressBar {
+                background-color: rgba(255, 255, 255, 0.08);
+                border: none;
+                border-radius: 6px;
+                height: 10px;
+                text-align: center;
+            }
+
+            QProgressBar#transferProgressBar::chunk {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #F5A644, stop:1 #E06C2B);
+                border-radius: 6px;
             }
 
             /* Скроллбары */

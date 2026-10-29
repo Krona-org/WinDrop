@@ -13,6 +13,15 @@
         <file>resources/icons/wifi.svg</file>
         <file>resources/icons/send.svg</file>
         <file>resources/icons/image.svg</file>
+        <file>resources/icons/history.svg</file>
+        <file>resources/icons/info.svg</file>
+        <file>resources/icons/stop.svg</file>
+        <file>resources/icons/drop.svg</file>
+        <file>resources/icons/check.svg</file>
+        <file>resources/icons/close.svg</file>
+        <file>resources/icons/minimize.svg</file>
+        <file>resources/icons/maximize.svg</file>
+        <file>resources/icons/restore.svg</file>
         <file>resources/images/autumn_bg.jpg</file>
         <file>resources/fonts/Inter.ttf</file>
     </qresource>
