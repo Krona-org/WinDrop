@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/">
+        <file>resources/icons/file.svg</file>
+        <file>resources/icons/folder.svg</file>
+        <file>resources/icons/text.svg</file>
+        <file>resources/icons/paste.svg</file>
+        <file>resources/icons/refresh.svg</file>
+        <file>resources/icons/target.svg</file>
+        <file>resources/icons/heart.svg</file>
+        <file>resources/icons/settings.svg</file>
+        <file>resources/icons/phone.svg</file>
+        <file>resources/icons/laptop.svg</file>
+        <file>resources/icons/wifi.svg</file>
+        <file>resources/icons/send.svg</file>
+        <file>resources/icons/image.svg</file>
+        <file>resources/images/autumn_bg.jpg</file>
+        <file>resources/fonts/Inter.ttf</file>
+    </qresource>
+</RCC>

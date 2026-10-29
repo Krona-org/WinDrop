@@ -1,0 +1,42 @@
+# Сгенерировано Clangd Config Assistant: Qt6: Core, Gui, Widgets | g++.exe (x86_64-w64-mingw32) | C++20
+CompileFlags:
+  CompilationDatabase: "build"
+  Compiler: "D:/DeveloperSettings/MSYS2/mingw64/bin/g++.exe"
+  Add:
+    - --target=x86_64-w64-mingw32
+    - -std=c++20
+    - -DQT_CORE_LIB
+    - -DQT_GUI_LIB
+    - -DQT_WIDGETS_LIB
+    - -DUNICODE
+    - -D_UNICODE
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/source
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/source/ui
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/source/models
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/source/widgets
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/source/style
+    - -Ic:/Users/marus/OneDrive/Desktop/WinDrop/build/WinDrop_autogen/include
+    - -isystem
+    - C:/Qt/6.10.2/mingw_64/include
+    - -isystem
+    - C:/Qt/6.10.2/mingw_64/include/QtCore
+    - -isystem
+    - C:/Qt/6.10.2/mingw_64/include/QtGui
+    - -isystem
+    - C:/Qt/6.10.2/mingw_64/include/QtWidgets
+    - -isystem
+    - C:/Qt/6.10.2/mingw_64/mkspecs/win32-g++
+    - -isystem
+    - D:/DeveloperSettings/MSYS2/mingw64/include/c++/16.1.0
+    - -isystem
+    - D:/DeveloperSettings/MSYS2/mingw64/include/c++/16.1.0/x86_64-w64-mingw32
+    - -isystem
+    - D:/DeveloperSettings/MSYS2/mingw64/include/c++/16.1.0/backward
+    - -isystem
+    - D:/DeveloperSettings/MSYS2/mingw64/include
+    - -Wno-unknown-warning-option
+    - -Wno-unused-command-line-argument
+    - -Wno-attributes
+Documentation:
+  CommentFormat: Doxygen
