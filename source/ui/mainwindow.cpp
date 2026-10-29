@@ -499,9 +499,22 @@ QWidget* MainWindow::createSendView()
     selTopRow->addStretch();
 
     // Крестик закрытия/очистки выборки в правом верхнем углу
-    auto *btnCloseSel = new QPushButton("✕", m_selectionCard);
-    btnCloseSel->setStyleSheet("background: transparent; border: none; font-size: 16px; color: #DEE3E0; font-weight: bold;");
+    auto *btnCloseSel = new QPushButton(m_selectionCard);
+    btnCloseSel->setIcon(QIcon(":/resources/icons/close.svg"));
+    btnCloseSel->setIconSize(QSize(12, 12));
+    btnCloseSel->setFixedSize(28, 28);
     btnCloseSel->setCursor(Qt::PointingHandCursor);
+    btnCloseSel->setStyleSheet(
+        "QPushButton {"
+        "  background: rgba(255, 255, 255, 0.05);"
+        "  border: 1px solid rgba(255, 255, 255, 0.10);"
+        "  border-radius: 14px;"
+        "}"
+        "QPushButton:hover {"
+        "  background: rgba(255, 255, 255, 0.15);"
+        "  border-color: rgba(255, 255, 255, 0.25);"
+        "}"
+    );
     connect(btnCloseSel, &QPushButton::clicked, this, &MainWindow::onClearSelection);
     selTopRow->addWidget(btnCloseSel);
     selCardLayout->addLayout(selTopRow);
@@ -514,27 +527,66 @@ QWidget* MainWindow::createSendView()
     m_selectionSizeLabel->setStyleSheet("color: #DEE3E0; font-size: 13.5px;");
     selCardLayout->addWidget(m_selectionSizeLabel);
 
-    // Превью миниатюры
+    // Превью миниатюры со скруглением
     m_thumbnailPreview = new QLabel(m_selectionCard);
-    m_thumbnailPreview->setFixedSize(50, 42);
+    m_thumbnailPreview->setFixedSize(48, 42);
     m_thumbnailPreview->setAlignment(Qt::AlignCenter);
     m_thumbnailPreview->setPixmap(QIcon(":/resources/icons/image.svg").pixmap(24, 24));
-    m_thumbnailPreview->setStyleSheet("background-color: #243530; border-radius: 8px; border: 1px solid #334943;");
+    m_thumbnailPreview->setStyleSheet("background-color: rgba(255, 255, 255, 0.06); border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12);");
     selCardLayout->addWidget(m_thumbnailPreview);
 
-    // Кнопки [Редактировать] и [+ Добавить]
+    // Кнопки [Редактировать] и [+ Добавить] со скруглёнными пилюлями (border-radius: 18px)
     auto *selBottomRow = new QHBoxLayout();
+    selBottomRow->setSpacing(12);
     selBottomRow->addStretch();
 
     auto *btnEdit = new QPushButton("Редактировать", m_selectionCard);
+    btnEdit->setObjectName("btnEditSelection");
     btnEdit->setProperty("class", "textActionBtn");
     btnEdit->setCursor(Qt::PointingHandCursor);
+    btnEdit->setFixedHeight(36);
+    btnEdit->setStyleSheet(
+        "QPushButton#btnEditSelection {"
+        "  background: transparent;"
+        "  border: 1px solid rgba(245, 166, 68, 0.45);"
+        "  border-radius: 18px;"
+        "  color: #F8B368;"
+        "  font-size: 13.5px;"
+        "  font-weight: 600;"
+        "  padding: 0 20px;"
+        "}"
+        "QPushButton#btnEditSelection:hover {"
+        "  background: rgba(245, 166, 68, 0.12);"
+        "  border-color: rgba(245, 166, 68, 0.70);"
+        "  color: #FFC98A;"
+        "}"
+    );
     connect(btnEdit, &QPushButton::clicked, this, &MainWindow::onSelectFile);
     selBottomRow->addWidget(btnEdit);
 
     auto *btnAdd = new QPushButton("＋ Добавить", m_selectionCard);
+    btnAdd->setObjectName("btnAddSelection");
     btnAdd->setProperty("class", "amberPillBtn");
     btnAdd->setCursor(Qt::PointingHandCursor);
+    btnAdd->setFixedHeight(36);
+    btnAdd->setStyleSheet(
+        "QPushButton#btnAddSelection {"
+        "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F5A644, stop:1 #E06C2B);"
+        "  color: #241407;"
+        "  border: 1px solid rgba(255, 255, 255, 0.25);"
+        "  border-radius: 18px;"
+        "  font-size: 13.5px;"
+        "  font-weight: 700;"
+        "  padding: 0 22px;"
+        "}"
+        "QPushButton#btnAddSelection:hover {"
+        "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB75E, stop:1 #ED7B38);"
+        "  border-color: rgba(255, 255, 255, 0.45);"
+        "}"
+        "QPushButton#btnAddSelection:pressed {"
+        "  background-color: #CC581A;"
+        "}"
+    );
     connect(btnAdd, &QPushButton::clicked, this, &MainWindow::onSelectFile);
     selBottomRow->addWidget(btnAdd);
 

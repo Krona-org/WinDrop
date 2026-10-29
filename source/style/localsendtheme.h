@@ -183,40 +183,57 @@ public:
                 border: 1px solid rgba(245, 166, 68, 0.5);
             }
 
-            /* Осенняя акцентная кнопка (Gold Amber Pill) */
-            QPushButton.amberPillBtn, QPushButton.mintPillBtn, QPushButton#btnAddFile {
+            /* Осенняя акцентная кнопка-пилюля (Gold Amber Pill) */
+            QPushButton.amberPillBtn, 
+            QPushButton.mintPillBtn, 
+            QPushButton#btnAddFile, 
+            QPushButton#btnAddSelection,
+            QPushButton[class="amberPillBtn"] {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F5A644, stop:1 #E06C2B);
                 color: #241407;
-                border: 1px solid rgba(255, 255, 255, 0.2);
+                border: 1px solid rgba(255, 255, 255, 0.25);
                 border-radius: 18px;
                 padding: 8px 22px;
                 font-size: 13.5px;
                 font-weight: 700;
             }
 
-            QPushButton.amberPillBtn:hover, QPushButton.mintPillBtn:hover, QPushButton#btnAddFile:hover {
+            QPushButton.amberPillBtn:hover, 
+            QPushButton.mintPillBtn:hover, 
+            QPushButton#btnAddFile:hover, 
+            QPushButton#btnAddSelection:hover,
+            QPushButton[class="amberPillBtn"]:hover {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #FFB75E, stop:1 #ED7B38);
-                border-color: rgba(255, 255, 255, 0.35);
+                border-color: rgba(255, 255, 255, 0.45);
             }
 
-            QPushButton.amberPillBtn:pressed, QPushButton.mintPillBtn:pressed, QPushButton#btnAddFile:pressed {
+            QPushButton.amberPillBtn:pressed, 
+            QPushButton.mintPillBtn:pressed, 
+            QPushButton#btnAddFile:pressed, 
+            QPushButton#btnAddSelection:pressed,
+            QPushButton[class="amberPillBtn"]:pressed {
                 background-color: #CC581A;
             }
 
-            QPushButton.textActionBtn, QPushButton#btnEditSelection {
+            /* Вторичная кнопка-пилюля (Outlined Amber Pill) */
+            QPushButton.textActionBtn, 
+            QPushButton#btnEditSelection,
+            QPushButton[class="textActionBtn"] {
                 background: transparent;
-                border: 1px solid rgba(255, 255, 255, 0.12);
+                border: 1px solid rgba(245, 166, 68, 0.45);
                 color: #F8B368;
                 font-size: 13.5px;
                 font-weight: 600;
-                padding: 7px 18px;
+                padding: 7px 20px;
                 border-radius: 18px;
             }
 
-            QPushButton.textActionBtn:hover, QPushButton#btnEditSelection:hover {
-                background-color: rgba(255, 255, 255, 0.08);
+            QPushButton.textActionBtn:hover, 
+            QPushButton#btnEditSelection:hover,
+            QPushButton[class="textActionBtn"]:hover {
+                background-color: rgba(245, 166, 68, 0.12);
                 color: #FFC98A;
-                border-color: rgba(245, 166, 68, 0.4);
+                border-color: rgba(245, 166, 68, 0.70);
             }
 
             /* Сегментированный переключатель "Быстрое сохранение" */

@@ -105,6 +105,23 @@ private:
         m_btnCancel = new QPushButton("Отмена", this);
         m_btnCancel->setProperty("class", "textActionBtn");
         m_btnCancel->setCursor(Qt::PointingHandCursor);
+        m_btnCancel->setFixedHeight(32);
+        m_btnCancel->setStyleSheet(
+            "QPushButton {"
+            "  background: transparent;"
+            "  border: 1px solid rgba(245, 166, 68, 0.45);"
+            "  border-radius: 16px;"
+            "  color: #F8B368;"
+            "  font-size: 13px;"
+            "  font-weight: 600;"
+            "  padding: 0 18px;"
+            "}"
+            "QPushButton:hover {"
+            "  background: rgba(245, 166, 68, 0.12);"
+            "  border-color: rgba(245, 166, 68, 0.70);"
+            "  color: #FFC98A;"
+            "}"
+        );
         connect(m_btnCancel, &QPushButton::clicked, this, &TransferCardWidget::cancelTransfer);
         topRow->addWidget(m_btnCancel);
         layout->addLayout(topRow);
