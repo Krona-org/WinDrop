@@ -22,6 +22,8 @@
         <file>resources/icons/minimize.svg</file>
         <file>resources/icons/maximize.svg</file>
         <file>resources/icons/restore.svg</file>
+        <file>resources/icons/windrop_logo.svg</file>
+        <file>resources/icons/windrop_mark.svg</file>
         <file>resources/images/autumn_bg.jpg</file>
         <file>resources/fonts/Inter.ttf</file>
     </qresource>

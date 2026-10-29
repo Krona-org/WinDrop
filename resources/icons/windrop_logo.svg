@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <!-- Основной градиент внешнего лепестка (ветер и капля) -->
+    <linearGradient id="wdOuterGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFD166" />
+      <stop offset="45%" stop-color="#F5A644" />
+      <stop offset="100%" stop-color="#E06C2B" />
+    </linearGradient>
+
+    <!-- Внутренний глубокий градиент (вихрь/второй лепесток) -->
+    <linearGradient id="wdInnerGrad" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFA834" />
+      <stop offset="50%" stop-color="#E26524" />
+      <stop offset="100%" stop-color="#B8380A" />
+    </linearGradient>
+
+    <!-- Градиент центрального ядра передачи -->
+    <radialGradient id="wdCoreGrad" cx="45%" cy="40%" r="60%">
+      <stop offset="0%" stop-color="#FFF3D6" />
+      <stop offset="40%" stop-color="#FFBE6B" />
+      <stop offset="100%" stop-color="#EB6824" />
+    </radialGradient>
+
+    <!-- Световой блик стекла -->
+    <linearGradient id="wdHighlightGrad" x1="0%" y1="0%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.85" />
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.10" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+
+    <!-- Мягкая внешняя тень/свечение -->
+    <filter id="wdGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="3" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- 1. Фоновое мягкое сияние капли -->
+  <circle cx="32" cy="34" r="22" fill="#F5A644" opacity="0.16" filter="url(#wdGlow)" />
+
+  <!-- 2. Внешний лепесток капли (динамичный вихрь ветра, взмывающий вверх) -->
+  <path d="M 32 6 
+           C 38 15, 54 26, 54 39 
+           C 54 51, 44 60, 32 60 
+           C 20 60, 10 51, 10 39 
+           C 10 28, 22 17, 32 6 Z"
+        fill="url(#wdOuterGrad)" />
+
+  <!-- 3. Внутренняя закрученная волна передачи (эффект вихря воздуха и объема капли) -->
+  <path d="M 32 6 
+           C 35 15, 46 25, 45 37 
+           C 44 47, 36 54, 27 52 
+           C 20 50, 17 41, 19 33 
+           C 21 24, 27 16, 32 6 Z"
+        fill="url(#wdInnerGrad)" opacity="0.92" />
+
+  <!-- 4. Центральная энергетическая капля/ядро импульса (Local Send node) -->
+  <path d="M 32 18 
+           C 36 24, 42 30, 42 37 
+           C 42 43, 38 48, 32 48 
+           C 26 48, 22 43, 22 37 
+           C 22 30, 28 24, 32 18 Z"
+        fill="url(#wdCoreGrad)" />
+
+  <!-- 5. Стеклянный блик по верхне-левому контуру капли -->
+  <path d="M 32 9 
+           C 25 18, 14 27, 14 38 
+           C 14 43, 17 49, 21 53 
+           C 17 47, 16 41, 17 35 
+           C 19 26, 26 17, 32 9 Z"
+        fill="url(#wdHighlightGrad)" />
+
+  <!-- 6. Маленькая элегантная искра света в фокусе капли -->
+  <circle cx="28" cy="28" r="2.8" fill="#FFFFFF" opacity="0.9" />
+  <circle cx="34" cy="24" r="1.2" fill="#FFFFFF" opacity="0.75" />
+</svg>

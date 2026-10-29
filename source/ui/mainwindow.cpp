@@ -32,6 +32,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
     setWindowTitle("WinDrop");
+    setWindowIcon(QIcon(":/resources/icons/windrop_logo.svg"));
     resize(1040, 700);
     setMinimumSize(860, 560);
 
@@ -309,16 +310,19 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     layout->setContentsMargins(22, 18, 18, 24);
     layout->setSpacing(10);
 
-    // Единственный и главный заголовок WinDrop с осенней капелькой
+    // Главный брендовый заголовок с новым SVG-логотипом WinDrop
     auto *brandRow = new QHBoxLayout();
-    brandRow->setSpacing(10);
+    brandRow->setSpacing(12);
 
-    auto *dropIcon = new QLabel(sidebar);
-    dropIcon->setPixmap(QIcon(":/resources/icons/drop.svg").pixmap(22, 22));
-    brandRow->addWidget(dropIcon);
+    auto *logoIcon = new QLabel(sidebar);
+    logoIcon->setFixedSize(34, 34);
+    logoIcon->setPixmap(QIcon(":/resources/icons/windrop_logo.svg").pixmap(34, 34));
+    logoIcon->setScaledContents(true);
+    brandRow->addWidget(logoIcon);
 
-    auto *logoTitle = new QLabel("WinDrop", sidebar);
+    auto *logoTitle = new QLabel(sidebar);
     logoTitle->setObjectName("appBrandTitle");
+    logoTitle->setText("<span style='color: #FFFFFF;'>Win</span><span style='color: #F8B368;'>Drop</span>");
     brandRow->addWidget(logoTitle);
     brandRow->addStretch();
 

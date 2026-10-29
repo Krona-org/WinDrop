@@ -136,31 +136,16 @@ protected:
         }
         p.restore();
 
-        // 4. Центральная анимированная капля WinDrop ("Капля ветра и осени")
+        // 4. Центральный пульсирующий логотип WinDrop
         p.save();
         p.translate(cx, cy);
         p.scale(m_scale, m_scale);
         p.translate(-cx, -cy);
 
-        QPainterPath dropPath;
-        // Вершина капли направлена вверх
-        dropPath.moveTo(cx, cy - 22);
-        dropPath.cubicTo(cx + 18, cy - 6, cx + 20, cy + 12, cx, cy + 20);
-        dropPath.cubicTo(cx - 20, cy + 12, cx - 18, cy - 6, cx, cy - 22);
-
-        // Градиент от янтаря к теплому медно-красному
-        QLinearGradient dropGrad(cx, cy - 22, cx, cy + 20);
-        dropGrad.setColorAt(0.0, QColor(255, 195, 105));
-        dropGrad.setColorAt(1.0, QColor(215, 85, 30));
-
-        p.setBrush(dropGrad);
-        p.setPen(QPen(QColor(255, 225, 160, 180), 1.2));
-        p.drawPath(dropPath);
-
-        // Блик света на капле
-        p.setBrush(QColor(255, 255, 255, 140));
-        p.setPen(Qt::NoPen);
-        p.drawEllipse(QRectF(cx - 6, cy - 10, 5, 8));
+        QIcon brandIcon(":/resources/icons/windrop_logo.svg");
+        int logoDim = 60;
+        QRect logoRect(static_cast<int>(cx - logoDim / 2.0), static_cast<int>(cy - logoDim / 2.0), logoDim, logoDim);
+        brandIcon.paint(&p, logoRect, Qt::AlignCenter);
 
         p.restore();
     }

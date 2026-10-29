@@ -1,10 +1,12 @@
 #include <QApplication>
 #include <QFontDatabase>
+#include <QIcon>
 #include "mainwindow.h"
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+    a.setWindowIcon(QIcon(":/resources/icons/windrop_logo.svg"));
 
     // Подгрузка премиального геометрического гротеска Inter
     int fontId = QFontDatabase::addApplicationFont(":/resources/fonts/Inter.ttf");
