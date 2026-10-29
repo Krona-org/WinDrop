@@ -67,7 +67,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
 
-    // Подготавливаем фон со скруглёнными углами и мягким оверлеем ОДИН РАЗ при изменении размера
+    // Подготавливаем фон со скруглёнными углами, матовым затемнением и темной рамкой
     if (!m_bgPixmap.isNull() && width() > 0 && height() > 0) {
         QPixmap scaled = m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
 
@@ -78,18 +78,18 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         p.setRenderHint(QPainter::Antialiasing);
 
         QPainterPath path;
-        path.addRoundedRect(rect(), 16, 16);
+        path.addRoundedRect(rect(), 14, 14);
         p.setClipPath(path);
 
         p.drawPixmap(0, 0, scaled);
 
-        // Мягкий осенний оверлей (прозрачный, чтобы теплые золотые листья и свет сияли!)
-        p.fillRect(rect(), QColor(10, 14, 12, 85));
+        // Затемняющий оверлей для глубокого матового стекла (комфортный контраст текста и карточек)
+        p.fillRect(rect(), QColor(10, 14, 12, 165));
 
-        // Тонкая полупрозрачная рамка окна
-        p.setPen(QPen(QColor(255, 255, 255, 25), 1.0));
+        // Аккуратная темная рамка по периметру окна
+        p.setPen(QPen(QColor(255, 255, 255, 36), 1.5));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(rect().adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
+        p.drawRoundedRect(rect().adjusted(0.75, 0.75, -0.75, -0.75), 14, 14);
     }
 
     if (m_dropOverlay && centralWidget()) {
@@ -265,71 +265,110 @@ void MainWindow::setupUI()
     central->setObjectName("centralWidget");
     setCentralWidget(central);
 
-    auto *rootLayout = new QHBoxLayout(central);
-    rootLayout->setContentsMargins(0, 0, 0, 0);
-    rootLayout->setSpacing(0);
+    auto *mainVBox = new QVBoxLayout(central);
+    mainVBox->setContentsMargins(0, 0, 0, 0);
+    mainVBox->setSpacing(0);
 
-    // 1. Сайдбар навигации слева (на всю высоту окна, без разделителей сверху!)
-    setupSidebar(rootLayout);
+    // 1. Верхняя полоса (Title / Header bar)
+    setupTopBar(mainVBox);
 
-    // 2. Правая часть окна: контент + компактные кнопки окна сверху
-    auto *rightContainer = new QWidget(central);
-    rightContainer->setObjectName("rightContainer");
-    auto *rightLayout = new QVBoxLayout(rightContainer);
-    rightLayout->setContentsMargins(0, 0, 0, 0);
-    rightLayout->setSpacing(0);
+    // 2. Центральная область (Сайдбар слева + Контент справа)
+    auto *contentRow = new QHBoxLayout();
+    contentRow->setContentsMargins(0, 0, 0, 0);
+    contentRow->setSpacing(0);
 
-    // Компактный прозрачный ряд кнопок управления окном в правом верхнем углу
-    auto *topControlRow = new QHBoxLayout();
-    topControlRow->setContentsMargins(0, 8, 12, 0);
-    topControlRow->setSpacing(6);
-    topControlRow->addStretch();
+    setupSidebar(contentRow);
 
-    m_titleBar = new TitleBarWidget(rightContainer);
-    topControlRow->addWidget(m_titleBar);
-    rightLayout->addLayout(topControlRow);
-
-    m_pagesStack = new AnimatedStackedWidget(rightContainer);
+    m_pagesStack = new AnimatedStackedWidget(central);
     m_pagesStack->addWidget(createReceiveView());   // 0: Получить
     m_pagesStack->addWidget(createSendView());      // 1: Отправить
     m_pagesStack->addWidget(createSettingsView());  // 2: Настройки
 
-    rightLayout->addWidget(m_pagesStack, 1);
-    rootLayout->addWidget(rightContainer, 1);
+    contentRow->addWidget(m_pagesStack, 1);
+    mainVBox->addLayout(contentRow, 1);
+
+    // 3. Нижняя полоса (Status / Footer bar)
+    setupBottomBar(mainVBox);
 
     m_dropOverlay = new DropOverlayWidget(central);
+}
+
+void MainWindow::setupTopBar(QVBoxLayout *mainVBox)
+{
+    auto *topBar = new QWidget(this);
+    topBar->setObjectName("topWindowBar");
+    topBar->setFixedHeight(40);
+
+    auto *layout = new QHBoxLayout(topBar);
+    layout->setContentsMargins(16, 0, 10, 0);
+    layout->setSpacing(10);
+
+    // Логотип и название WinDrop слева в верхней полосе
+    auto *logoIcon = new QLabel(topBar);
+    logoIcon->setFixedSize(24, 24);
+    logoIcon->setPixmap(QIcon(":/resources/icons/windrop_logo.svg").pixmap(24, 24));
+    logoIcon->setScaledContents(true);
+    layout->addWidget(logoIcon);
+
+    auto *brandTitle = new QLabel(topBar);
+    brandTitle->setObjectName("topBarTitle");
+    brandTitle->setText("<span style='color: #FFFFFF; font-weight: 700;'>Win</span><span style='color: #F8B368; font-weight: 700;'>Drop</span>");
+    layout->addWidget(brandTitle);
+
+    layout->addStretch();
+
+    // Кнопки управления окном
+    m_titleBar = new TitleBarWidget(topBar);
+    layout->addWidget(m_titleBar);
+
+    mainVBox->addWidget(topBar);
+}
+
+void MainWindow::setupBottomBar(QVBoxLayout *mainVBox)
+{
+    auto *bottomBar = new QWidget(this);
+    bottomBar->setObjectName("bottomStatusBar");
+    bottomBar->setFixedHeight(32);
+
+    auto *layout = new QHBoxLayout(bottomBar);
+    layout->setContentsMargins(18, 0, 18, 0);
+    layout->setSpacing(10);
+
+    // Статус готовности к приему
+    auto *statusDot = new QLabel("●", bottomBar);
+    statusDot->setStyleSheet("color: #74D4C0; font-size: 11px;");
+    layout->addWidget(statusDot);
+
+    auto *statusText = new QLabel("Готов к передаче • 192.168.1.42 (Порт 53317)", bottomBar);
+    statusText->setObjectName("bottomStatusText");
+    layout->addWidget(statusText);
+
+    layout->addStretch();
+
+    // Ссылка на устранение неполадок
+    auto *troubleLink = new QLabel("Устранение неисправностей", bottomBar);
+    troubleLink->setObjectName("bottomStatusLink");
+    troubleLink->setCursor(Qt::PointingHandCursor);
+    layout->addWidget(troubleLink);
+
+    auto *versionLabel = new QLabel("• v1.2", bottomBar);
+    versionLabel->setObjectName("bottomStatusText");
+    layout->addWidget(versionLabel);
+
+    mainVBox->addWidget(bottomBar);
 }
 
 void MainWindow::setupSidebar(QHBoxLayout *root)
 {
     auto *sidebar = new QWidget(this);
     sidebar->setObjectName("sidebarRail");
-    sidebar->setFixedWidth(230);
+    sidebar->setFixedWidth(210);
 
     auto *layout = new QVBoxLayout(sidebar);
-    layout->setContentsMargins(22, 18, 18, 24);
-    layout->setSpacing(10);
+    layout->setContentsMargins(14, 16, 14, 16);
+    layout->setSpacing(8);
 
-    // Главный брендовый заголовок с новым SVG-логотипом WinDrop
-    auto *brandRow = new QHBoxLayout();
-    brandRow->setSpacing(12);
-
-    auto *logoIcon = new QLabel(sidebar);
-    logoIcon->setFixedSize(34, 34);
-    logoIcon->setPixmap(QIcon(":/resources/icons/windrop_logo.svg").pixmap(34, 34));
-    logoIcon->setScaledContents(true);
-    brandRow->addWidget(logoIcon);
-
-    auto *logoTitle = new QLabel(sidebar);
-    logoTitle->setObjectName("appBrandTitle");
-    logoTitle->setText("<span style='color: #FFFFFF;'>Win</span><span style='color: #F8B368;'>Drop</span>");
-    brandRow->addWidget(logoTitle);
-    brandRow->addStretch();
-
-    layout->addLayout(brandRow);
-    layout->addSpacing(22);
-
-    // Кнопка 1: Получить (с Wi-Fi значком)
+    // Кнопка 1: Получить
     m_tabReceiveBtn = new QPushButton("  Получить", sidebar);
     m_tabReceiveBtn->setIcon(QIcon(":/resources/icons/wifi.svg"));
     m_tabReceiveBtn->setIconSize(QSize(20, 20));
@@ -337,7 +376,7 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     m_tabReceiveBtn->setCheckable(true);
     m_tabReceiveBtn->setCursor(Qt::PointingHandCursor);
 
-    // Кнопка 2: Отправить (с иконкой самолетика)
+    // Кнопка 2: Отправить
     m_tabSendBtn = new QPushButton("  Отправить", sidebar);
     m_tabSendBtn->setIcon(QIcon(":/resources/icons/send.svg"));
     m_tabSendBtn->setIconSize(QSize(20, 20));
@@ -346,7 +385,7 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     m_tabSendBtn->setChecked(true);
     m_tabSendBtn->setCursor(Qt::PointingHandCursor);
 
-    // Кнопка 3: Настройки (с иконкой шестеренки)
+    // Кнопка 3: Настройки
     m_tabSettingsBtn = new QPushButton("  Настройки", sidebar);
     m_tabSettingsBtn->setIcon(QIcon(":/resources/icons/settings.svg"));
     m_tabSettingsBtn->setIconSize(QSize(20, 20));
@@ -389,7 +428,7 @@ QWidget* MainWindow::createReceiveView()
 {
     auto *page = new QWidget(this);
     auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(40, 20, 40, 32);
+    layout->setContentsMargins(40, 14, 40, 20);
 
     // Верхняя панель иконок (История, Инфо) векторными SVG-иконками
     auto *topRow = new QHBoxLayout();
@@ -650,22 +689,6 @@ QWidget* MainWindow::createSendView()
     layout->addWidget(devicesContainer);
 
     layout->addStretch();
-
-    // 6. Блок "Устранение неисправностей" внизу
-    auto *hintLayout = new QVBoxLayout();
-    hintLayout->setAlignment(Qt::AlignCenter);
-    hintLayout->setSpacing(6);
-
-    auto *troubleLink = new QLabel("Устранение неисправностей", page);
-    troubleLink->setObjectName("troubleshootLink");
-    troubleLink->setCursor(Qt::PointingHandCursor);
-    hintLayout->addWidget(troubleLink, 0, Qt::AlignCenter);
-
-    auto *troubleHint = new QLabel("Убедитесь, что получатель находится в той же Wi-Fi сети, что и отправитель.", page);
-    troubleHint->setObjectName("troubleshootHint");
-    hintLayout->addWidget(troubleHint, 0, Qt::AlignCenter);
-
-    layout->addLayout(hintLayout);
 
     updateSelectionVisibility(false);
 

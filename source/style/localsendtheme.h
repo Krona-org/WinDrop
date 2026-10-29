@@ -9,8 +9,8 @@ namespace ThemeColors {
     inline constexpr const char* TextPrimary       = "#EDE8E3";
     inline constexpr const char* TextSecondary     = "#A89F95";
     inline constexpr const char* TextMuted         = "#7B8A85";
-    inline constexpr const char* GlassBg           = "rgba(20, 26, 23, 0.65)";
-    inline constexpr const char* GlassBgHover      = "rgba(30, 40, 35, 0.82)";
+    inline constexpr const char* GlassBg           = "rgba(18, 24, 21, 0.82)";
+    inline constexpr const char* GlassBgHover      = "rgba(28, 38, 32, 0.94)";
     inline constexpr const char* GlassBorder       = "rgba(255, 255, 255, 0.12)";
     inline constexpr const char* GlassBorderHover  = "rgba(245, 166, 68, 0.50)";
 }
@@ -19,7 +19,7 @@ class LocalSendTheme {
 public:
     static QString getQSS() {
         return R"(
-            /* Осенняя прозрачная палитра WinDrop (Frosted Glass & Inter font) */
+            /* Премиальная палитра WinDrop (Темное матовое стекло & Inter font) */
             * {
                 font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", sans-serif;
                 font-size: 13.5px;
@@ -30,11 +30,52 @@ public:
                 background: transparent;
             }
 
+            /* Внешняя аккуратная рамка по периметру окна */
             QWidget#centralWidget {
                 background: transparent;
+                border: 1.5px solid rgba(255, 255, 255, 0.14);
+                border-radius: 14px;
             }
 
-            /* Компактный прозрачный кластер кнопок окна в правом верхнем углу */
+            /* Верхняя полоса (TitleBar Header) */
+            #topWindowBar {
+                background-color: rgba(12, 16, 14, 0.90);
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                border-top-left-radius: 13px;
+                border-top-right-radius: 13px;
+            }
+
+            #topBarTitle {
+                font-size: 14.5px;
+                font-weight: 700;
+                letter-spacing: 0.2px;
+            }
+
+            /* Нижняя полоса (StatusBar Footer) */
+            #bottomStatusBar {
+                background-color: rgba(12, 16, 14, 0.90);
+                border-top: 1px solid rgba(255, 255, 255, 0.08);
+                border-bottom-left-radius: 13px;
+                border-bottom-right-radius: 13px;
+            }
+
+            #bottomStatusText {
+                font-size: 12px;
+                color: #A89F95;
+            }
+
+            #bottomStatusLink {
+                font-size: 12px;
+                color: #F8B368;
+                font-weight: 500;
+            }
+
+            #bottomStatusLink:hover {
+                color: #FFC98A;
+                text-decoration: underline;
+            }
+
+            /* Кнопки управления окном */
             #windowControlsCluster {
                 background: transparent;
                 border: none;
@@ -44,10 +85,10 @@ public:
                 background-color: rgba(255, 255, 255, 0.05);
                 border: 1px solid rgba(255, 255, 255, 0.08);
                 border-radius: 6px;
-                min-width: 32px;
-                min-height: 26px;
-                max-width: 32px;
-                max-height: 26px;
+                min-width: 30px;
+                min-height: 24px;
+                max-width: 30px;
+                max-height: 24px;
             }
 
             QPushButton.titleBarBtn:hover {
@@ -60,27 +101,18 @@ public:
                 border-color: #E81123;
             }
 
-            /* Левый сайдбар: прозрачное полуматовое стекло, идущее от самого верха */
+            /* Левый сайдбар навигации: между верхней и нижней полосой */
             #sidebarRail {
-                background-color: rgba(14, 18, 16, 0.72);
+                background-color: rgba(12, 16, 14, 0.78);
                 border-right: 1px solid rgba(255, 255, 255, 0.08);
-                border-top-left-radius: 16px;
-                border-bottom-left-radius: 16px;
-            }
-
-            #appBrandTitle {
-                font-size: 24px;
-                font-weight: 800;
-                color: #FFFFFF;
-                letter-spacing: -0.5px;
             }
 
             /* Вкладки навигации */
             QPushButton.navTabBtn {
                 background-color: transparent;
                 border: 1px solid transparent;
-                border-radius: 18px;
-                padding: 10px 18px;
+                border-radius: 16px;
+                padding: 10px 16px;
                 text-align: left;
                 font-size: 13.5px;
                 font-weight: 500;
@@ -88,8 +120,8 @@ public:
             }
 
             QPushButton.navTabBtn:hover {
-                background-color: rgba(255, 255, 255, 0.08);
-                border: 1px solid rgba(255, 255, 255, 0.15);
+                background-color: rgba(255, 255, 255, 0.07);
+                border: 1px solid rgba(255, 255, 255, 0.12);
                 color: #FFFFFF;
             }
 
@@ -121,16 +153,16 @@ public:
                 color: #E6DFD8;
             }
 
-            /* Карточки устройств и выборки: полупрозрачное осеннее стекло */
+            /* Карточки устройств и выборки: глубокое темное матовое стекло с защитой от размытия */
             QFrame.selectionCard, QFrame.deviceBannerCard {
-                background-color: rgba(20, 26, 23, 0.65);
+                background-color: rgba(18, 24, 21, 0.82);
                 border-radius: 16px;
                 border: 1px solid rgba(255, 255, 255, 0.12);
             }
 
             QFrame.deviceBannerCard:hover {
-                background-color: rgba(30, 40, 35, 0.82);
-                border: 1px solid rgba(245, 166, 68, 0.50);
+                background-color: rgba(28, 38, 32, 0.94);
+                border: 1px solid rgba(245, 166, 68, 0.55);
             }
 
             QPushButton.settingButton {
@@ -146,9 +178,9 @@ public:
                 color: #F8B368;
             }
 
-            /* Плитки выбора данных: Frosted Glass */
+            /* Плитки выбора данных */
             QPushButton.tileActionBtn {
-                background-color: rgba(24, 32, 28, 0.68);
+                background-color: rgba(22, 30, 26, 0.82);
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 border-radius: 14px;
                 padding: 10px 14px;
@@ -160,8 +192,8 @@ public:
             }
 
             QPushButton.tileActionBtn:hover {
-                background-color: rgba(36, 48, 41, 0.85);
-                border: 1px solid rgba(245, 166, 68, 0.45);
+                background-color: rgba(34, 46, 39, 0.94);
+                border: 1px solid rgba(245, 166, 68, 0.50);
             }
 
             /* Круглые кнопки действий */
@@ -238,7 +270,7 @@ public:
 
             /* Сегментированный переключатель "Быстрое сохранение" */
             #segmentedContainer {
-                background-color: rgba(14, 18, 16, 0.7);
+                background-color: rgba(14, 18, 16, 0.85);
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 border-radius: 20px;
                 padding: 3px;
@@ -251,21 +283,9 @@ public:
                 margin-bottom: 10px;
             }
 
-            /* Ссылка устранения неисправностей */
-            QLabel#troubleshootLink {
-                color: #F8B368;
-                font-size: 13px;
-                font-weight: 600;
-            }
-
-            QLabel#troubleshootHint {
-                color: #A89F95;
-                font-size: 12.5px;
-            }
-
             /* Плашка активной передачи */
             QFrame#transferCard {
-                background-color: rgba(22, 30, 26, 0.85);
+                background-color: rgba(20, 28, 24, 0.90);
                 border-radius: 16px;
                 border: 1px solid rgba(245, 166, 68, 0.50);
             }

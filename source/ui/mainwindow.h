@@ -86,6 +86,8 @@ private:
     std::vector<DeviceItem> m_devices;
 
     void setupUI();
+    void setupTopBar(QVBoxLayout *mainVBox);
+    void setupBottomBar(QVBoxLayout *mainVBox);
     void setupSidebar(QHBoxLayout *root);
     QWidget* createReceiveView();
     QWidget* createSendView();
