@@ -26,8 +26,8 @@ public:
         next->setGraphicsEffect(opacityEffect);
 
         auto *anim = new QPropertyAnimation(opacityEffect, "opacity", this);
-        anim->setDuration(180);
-        anim->setStartValue(0.1);
+        anim->setDuration(130);
+        anim->setStartValue(0.2);
         anim->setEndValue(1.0);
         anim->setEasingCurve(QEasingCurve::OutCubic);
 

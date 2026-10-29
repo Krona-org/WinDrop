@@ -66,9 +66,29 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
 
-    // Кэшируем отмасштабированный фон только при изменении размера окна!
-    if (!m_bgPixmap.isNull()) {
-        m_cachedBg = m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    // Подготавливаем фон со скруглёнными углами и мягким оверлеем ОДИН РАЗ при изменении размера
+    if (!m_bgPixmap.isNull() && width() > 0 && height() > 0) {
+        QPixmap scaled = m_bgPixmap.scaled(size(), Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+
+        m_cachedBg = QPixmap(size());
+        m_cachedBg.fill(Qt::transparent);
+
+        QPainter p(&m_cachedBg);
+        p.setRenderHint(QPainter::Antialiasing);
+
+        QPainterPath path;
+        path.addRoundedRect(rect(), 16, 16);
+        p.setClipPath(path);
+
+        p.drawPixmap(0, 0, scaled);
+
+        // Мягкий осенний оверлей (прозрачный, чтобы теплые золотые листья и свет сияли!)
+        p.fillRect(rect(), QColor(10, 14, 12, 85));
+
+        // Тонкая полупрозрачная рамка окна
+        p.setPen(QPen(QColor(255, 255, 255, 25), 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(rect().adjusted(0.5, 0.5, -0.5, -0.5), 16, 16);
     }
 
     if (m_dropOverlay && centralWidget()) {
@@ -81,17 +101,36 @@ void MainWindow::paintEvent(QPaintEvent *event)
     QMainWindow::paintEvent(event);
 
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-
     if (!m_cachedBg.isNull()) {
-        // Отрисовка заранее закэшированного масштабированного фона со скруглёнными углами окна
-        QPainterPath path;
-        path.addRoundedRect(rect(), 16, 16);
-        p.setClipPath(path);
+        // Мгновенная отрисовка готового растра без тяжелого setClipPath на каждый кадр
         p.drawPixmap(0, 0, m_cachedBg);
+    }
+}
 
-        // Затемняющий оверлей для идеальной контрастности текста
-        p.fillRect(rect(), QColor(10, 14, 12, 135));
+void MainWindow::mousePressEvent(QMouseEvent *event)
+{
+    QMainWindow::mousePressEvent(event);
+    if (event->button() == Qt::LeftButton && event->position().y() <= 46) {
+#ifdef Q_OS_WIN
+        ReleaseCapture();
+        SendMessage(reinterpret_cast<HWND>(winId()), WM_NCLBUTTONDOWN, HTCAPTION, 0);
+        event->accept();
+#endif
+    }
+}
+
+void MainWindow::mouseDoubleClickEvent(QMouseEvent *event)
+{
+    QMainWindow::mouseDoubleClickEvent(event);
+    if (event->button() == Qt::LeftButton && event->position().y() <= 46) {
+        if (isMaximized()) {
+            showNormal();
+            if (m_titleBar) m_titleBar->updateMaximizeButton(false);
+        } else {
+            showMaximized();
+            if (m_titleBar) m_titleBar->updateMaximizeButton(true);
+        }
+        event->accept();
     }
 }
 
@@ -225,27 +264,37 @@ void MainWindow::setupUI()
     central->setObjectName("centralWidget");
     setCentralWidget(central);
 
-    auto *mainVBox = new QVBoxLayout(central);
-    mainVBox->setContentsMargins(0, 0, 0, 0);
-    mainVBox->setSpacing(0);
+    auto *rootLayout = new QHBoxLayout(central);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
 
-    // Кастомный заголовок окна (Custom TitleBar)
-    m_titleBar = new TitleBarWidget(this);
-    mainVBox->addWidget(m_titleBar);
+    // 1. Сайдбар навигации слева (на всю высоту окна, без разделителей сверху!)
+    setupSidebar(rootLayout);
 
-    auto *contentRow = new QHBoxLayout();
-    contentRow->setContentsMargins(0, 0, 0, 0);
-    contentRow->setSpacing(0);
+    // 2. Правая часть окна: контент + компактные кнопки окна сверху
+    auto *rightContainer = new QWidget(central);
+    rightContainer->setObjectName("rightContainer");
+    auto *rightLayout = new QVBoxLayout(rightContainer);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(0);
 
-    setupSidebar(contentRow);
+    // Компактный прозрачный ряд кнопок управления окном в правом верхнем углу
+    auto *topControlRow = new QHBoxLayout();
+    topControlRow->setContentsMargins(0, 8, 12, 0);
+    topControlRow->setSpacing(6);
+    topControlRow->addStretch();
 
-    m_pagesStack = new AnimatedStackedWidget(this);
+    m_titleBar = new TitleBarWidget(rightContainer);
+    topControlRow->addWidget(m_titleBar);
+    rightLayout->addLayout(topControlRow);
+
+    m_pagesStack = new AnimatedStackedWidget(rightContainer);
     m_pagesStack->addWidget(createReceiveView());   // 0: Получить
     m_pagesStack->addWidget(createSendView());      // 1: Отправить
     m_pagesStack->addWidget(createSettingsView());  // 2: Настройки
 
-    contentRow->addWidget(m_pagesStack, 1);
-    mainVBox->addLayout(contentRow, 1);
+    rightLayout->addWidget(m_pagesStack, 1);
+    rootLayout->addWidget(rightContainer, 1);
 
     m_dropOverlay = new DropOverlayWidget(central);
 }
@@ -257,15 +306,24 @@ void MainWindow::setupSidebar(QHBoxLayout *root)
     sidebar->setFixedWidth(230);
 
     auto *layout = new QVBoxLayout(sidebar);
-    layout->setContentsMargins(22, 24, 18, 24);
+    layout->setContentsMargins(22, 18, 18, 24);
     layout->setSpacing(10);
 
-    // Заголовок WinDrop
+    // Единственный и главный заголовок WinDrop с осенней капелькой
+    auto *brandRow = new QHBoxLayout();
+    brandRow->setSpacing(10);
+
+    auto *dropIcon = new QLabel(sidebar);
+    dropIcon->setPixmap(QIcon(":/resources/icons/drop.svg").pixmap(22, 22));
+    brandRow->addWidget(dropIcon);
+
     auto *logoTitle = new QLabel("WinDrop", sidebar);
     logoTitle->setObjectName("appBrandTitle");
-    layout->addWidget(logoTitle);
+    brandRow->addWidget(logoTitle);
+    brandRow->addStretch();
 
-    layout->addSpacing(28);
+    layout->addLayout(brandRow);
+    layout->addSpacing(22);
 
     // Кнопка 1: Получить (с Wi-Fi значком)
     m_tabReceiveBtn = new QPushButton("  Получить", sidebar);
