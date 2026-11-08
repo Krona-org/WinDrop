@@ -1,19 +1,23 @@
 #pragma once
 
-#include <QMainWindow>
-#include <QStackedWidget>
-#include <QPushButton>
+#include "client.h"
+#include "discovery.h"
+#include "server.h"
+
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QFrame>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
+#include <QMainWindow>
 #include <QPixmap>
-#include <QDragEnterEvent>
-#include <QDragMoveEvent>
-#include <QDragLeaveEvent>
-#include <QDropEvent>
+#include <QPushButton>
 #include <QResizeEvent>
+#include <QStackedWidget>
+#include <QVBoxLayout>
 #include <vector>
 
 #include "localsendmodels.h"
@@ -24,75 +28,88 @@ class DropOverlayWidget;
 class TransferCardWidget;
 class TitleBarWidget;
 
-class MainWindow : public QMainWindow
-{
-    Q_OBJECT
+class MainWindow : public QMainWindow {
+  Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
-    ~MainWindow() override;
+  explicit MainWindow(QWidget *parent = nullptr);
+  ~MainWindow() override;
 
 private slots:
-    void switchNavTab(int index);
-    void onSelectFile();
-    void onSelectFolder();
-    void onSelectText();
-    void onSelectPaste();
-    void onClearSelection();
-    void onDeviceClicked(const QString &deviceId);
-    void onRefreshDevices();
+  void switchNavTab(int index);
+  void onSelectFile();
+  void onSelectFolder();
+  void onSelectText();
+  void onSelectPaste();
+  void onClearSelection();
+  void onDeviceClicked(const QString &deviceId);
+  void onRefreshDevices();
+  void onManualIpInput();
 
 protected:
-    void paintEvent(QPaintEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
-    void changeEvent(QEvent *event) override;
-    void mousePressEvent(QMouseEvent *event) override;
-    void mouseDoubleClickEvent(QMouseEvent *event) override;
-    void dragEnterEvent(QDragEnterEvent *event) override;
-    void dragMoveEvent(QDragMoveEvent *event) override;
-    void dragLeaveEvent(QDragLeaveEvent *event) override;
-    void dropEvent(QDropEvent *event) override;
-    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
+  void paintEvent(QPaintEvent *event) override;
+  void resizeEvent(QResizeEvent *event) override;
+  void changeEvent(QEvent *event) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseDoubleClickEvent(QMouseEvent *event) override;
+  void dragEnterEvent(QDragEnterEvent *event) override;
+  void dragMoveEvent(QDragMoveEvent *event) override;
+  void dragLeaveEvent(QDragLeaveEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
+  bool nativeEvent(const QByteArray &eventType, void *message,
+                   qintptr *result) override;
 
 private:
-    QPixmap m_bgPixmap;
-    QPixmap m_cachedBg;
+  WinDrop::Net::Server *m_server = nullptr;
+  WinDrop::Net::Client *m_client = nullptr;
+  WinDrop::Net::DiscoveryService *m_discovery = nullptr;
 
-    TitleBarWidget *m_titleBar = nullptr;
-    DropOverlayWidget *m_dropOverlay = nullptr;
-    AnimatedStackedWidget *m_pagesStack = nullptr;
-    WindropAutumnLogo *m_logoWidget = nullptr;
-    TransferCardWidget *m_transferCard = nullptr;
+  QString m_selectedFilePath;
+  QString m_downloadFolder;
+  QString m_deviceAlias = "WinDrop Master";
+  bool m_quickSave = false;
 
-    // Кнопки левого сайдбара
-    QPushButton *m_tabReceiveBtn = nullptr;
-    QPushButton *m_tabSendBtn = nullptr;
-    QPushButton *m_tabSettingsBtn = nullptr;
+  QPixmap m_bgPixmap;
+  QPixmap m_cachedBg;
 
-    // Вкладка "Отправить"
-    QWidget *m_pickerSection = nullptr;        // Блок с 4 плитками: [Файл] [Папка] [Текст] [Вставить]
-    QFrame *m_selectionCard = nullptr;         // Карточка "Выборка" (Файлов: N, Размер: X)
-    QLabel *m_selectionCountLabel = nullptr;
-    QLabel *m_selectionSizeLabel = nullptr;
-    QLabel *m_thumbnailPreview = nullptr;
-    QVBoxLayout *m_devicesListLayout = nullptr;
+  TitleBarWidget *m_titleBar = nullptr;
+  DropOverlayWidget *m_dropOverlay = nullptr;
+  AnimatedStackedWidget *m_pagesStack = nullptr;
+  WindropAutumnLogo *m_logoWidget = nullptr;
+  TransferCardWidget *m_transferCard = nullptr;
 
-    // Вкладка "Получить"
-    QLabel *m_aliasLabel = nullptr;
-    QLabel *m_hashLabel = nullptr;
+  // Кнопки левого сайдбара
+  QPushButton *m_tabReceiveBtn = nullptr;
+  QPushButton *m_tabSendBtn = nullptr;
+  QPushButton *m_tabSettingsBtn = nullptr;
 
-    // Данные
-    std::vector<PayloadItem> m_selectedPayload;
-    std::vector<DeviceItem> m_devices;
+  // Вкладка "Отправить"
+  QWidget *m_pickerSection = nullptr;
+  QFrame *m_selectionCard = nullptr;
+  QLabel *m_selectionCountLabel = nullptr;
+  QLabel *m_selectionSizeLabel = nullptr;
+  QLabel *m_thumbnailPreview = nullptr;
+  QVBoxLayout *m_devicesListLayout = nullptr;
 
-    void setupUI();
-    void setupTopBar(QVBoxLayout *mainVBox);
-    void setupBottomBar(QVBoxLayout *mainVBox);
-    void setupSidebar(QHBoxLayout *root);
-    QWidget* createReceiveView();
-    QWidget* createSendView();
-    QWidget* createSettingsView();
+  // Вкладка "Получить"
+  QLabel *m_aliasLabel = nullptr;
+  QLabel *m_hashLabel = nullptr;
 
-    void updateSelectionVisibility(bool animated = true);
-    void populateDeviceCards();
+  // Кнопка папки загрузок в настройках
+  QPushButton *m_btnSavePath = nullptr;
+
+  // Данные
+  std::vector<PayloadItem> m_selectedPayload;
+  std::vector<DeviceItem> m_devices;
+
+  void setupUI();
+  void setupTopBar(QVBoxLayout *mainVBox);
+  void setupBottomBar(QVBoxLayout *mainVBox);
+  void setupSidebar(QHBoxLayout *root);
+  QWidget *createReceiveView();
+  QWidget *createSendView();
+  QWidget *createSettingsView();
+
+  void updateSelectionVisibility(bool animated = true);
+  void populateDeviceCards();
 };

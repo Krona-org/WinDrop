@@ -39,6 +39,45 @@ public:
         m_progressTimer->start(40); // 25 fps updates
     }
 
+    void startTransferReal(const QString &deviceName, const QString &payloadName, const QString &payloadSize) {
+        if (m_progressTimer->isActive()) m_progressTimer->stop();
+        m_deviceName = deviceName;
+        m_payloadName = payloadName;
+        m_payloadSize = payloadSize;
+        m_progress = 0;
+
+        m_titleLabel->setText(QString("Передача на %1").arg(deviceName));
+        m_fileLabel->setText(QString("%1 (%2)").arg(payloadName, payloadSize));
+        m_progressBar->setValue(0);
+        m_statsLabel->setText("0% • Подключение к сокету...");
+        m_btnCancel->setText("Отмена");
+        m_btnCancel->setEnabled(true);
+
+        show();
+    }
+
+    void updateRealProgress(uint64_t sent, uint64_t total) {
+        if (m_progressTimer->isActive()) m_progressTimer->stop();
+        if (total == 0) return;
+        int percent = static_cast<int>((sent * 100) / total);
+        m_progressBar->setValue(percent);
+        double mbSent = sent / (1024.0 * 1024.0);
+        double mbTotal = total / (1024.0 * 1024.0);
+        m_statsLabel->setText(QString("%1% • %2 / %3 МБ")
+            .arg(percent)
+            .arg(mbSent, 0, 'f', 2)
+            .arg(mbTotal, 0, 'f', 2));
+    }
+
+    void finishRealTransfer() {
+        if (m_progressTimer->isActive()) m_progressTimer->stop();
+        m_progressBar->setValue(100);
+        m_statsLabel->setText("✓ Успешно отправлено!");
+        m_statsLabel->setStyleSheet("font-size: 12px; color: #74D4C0; font-weight: 600;");
+        m_btnCancel->setText("Закрыть");
+        emit transferFinished();
+    }
+
     void cancelTransfer() {
         m_progressTimer->stop();
         hide();
@@ -143,4 +182,3 @@ private:
         layout->addWidget(m_statsLabel);
     }
 };
-
