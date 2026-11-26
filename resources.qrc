@@ -12,16 +12,31 @@
         <file>resources/icons/laptop.svg</file>
         <file>resources/icons/wifi.svg</file>
         <file>resources/icons/send.svg</file>
+        <file>resources/icons/chat.svg</file>
         <file>resources/icons/image.svg</file>
         <file>resources/icons/history.svg</file>
         <file>resources/icons/info.svg</file>
         <file>resources/icons/stop.svg</file>
         <file>resources/icons/drop.svg</file>
         <file>resources/icons/check.svg</file>
+        <file>resources/icons/check_double.svg</file>
         <file>resources/icons/close.svg</file>
         <file>resources/icons/minimize.svg</file>
         <file>resources/icons/maximize.svg</file>
         <file>resources/icons/restore.svg</file>
+        <file>resources/icons/user_plus.svg</file>
+        <file>resources/icons/users.svg</file>
+        <file>resources/icons/search.svg</file>
+        <file>resources/icons/paperclip.svg</file>
+        <file>resources/icons/radar.svg</file>
+        <file>resources/icons/arrow_up.svg</file>
+        <file>resources/icons/arrow_left.svg</file>
+        <file>resources/icons/trash.svg</file>
+        <file>resources/icons/lock.svg</file>
+        <file>resources/icons/shield.svg</file>
+        <file>resources/icons/shield_check.svg</file>
+        <file>resources/icons/key.svg</file>
+        <file>resources/icons/copy.svg</file>
         <file>resources/icons/windrop_logo.svg</file>
         <file>resources/icons/windrop_mark.svg</file>
         <file>resources/images/autumn_bg.jpg</file>
