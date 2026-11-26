@@ -1,26 +1,51 @@
-#include <QApplication>
+#include <QFont>
 #include <QFontDatabase>
+#include <QGuiApplication>
 #include <QIcon>
-#include "mainwindow.h"
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QStringList>
 
-int main(int argc, char *argv[])
-{
-    QApplication a(argc, argv);
-    a.setWindowIcon(QIcon(":/resources/icons/windrop_logo.svg"));
+#include "appcontroller.h"
 
-    // Подгрузка премиального геометрического гротеска Inter
-    int fontId = QFontDatabase::addApplicationFont(":/resources/fonts/Inter.ttf");
+int main(int argc, char *argv[]) {
+    QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("WinDrop"));
+    app.setOrganizationName(QStringLiteral("WinDrop"));
+    app.setWindowIcon(QIcon(QStringLiteral(":/resources/icons/windrop_logo.svg")));
+
+    QQuickStyle::setStyle(QStringLiteral("Basic"));
+
+    int fontId = QFontDatabase::addApplicationFont(QStringLiteral(":/resources/fonts/Inter.ttf"));
     if (fontId != -1) {
-        QStringList fontFamilies = QFontDatabase::applicationFontFamilies(fontId);
+        const QStringList fontFamilies = QFontDatabase::applicationFontFamilies(fontId);
         if (!fontFamilies.isEmpty()) {
             QFont defaultFont(fontFamilies.first(), 10);
             defaultFont.setStyleStrategy(QFont::PreferAntialias);
-            QApplication::setFont(defaultFont);
+            QGuiApplication::setFont(defaultFont);
         }
     }
 
-    MainWindow w;
-    w.show();
+    AppController controller;
 
-    return a.exec();
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);
+
+    QObject::connect(
+        &engine, &QQmlApplicationEngine::objectCreationFailed,
+        &app, []() { QCoreApplication::exit(-1); },
+        Qt::QueuedConnection);
+
+#ifdef Q_OS_ANDROID
+    const bool useMobileUi = true;
+#else
+    const bool useMobileUi = app.arguments().contains(QStringLiteral("--mobile"));
+#endif
+
+    engine.loadFromModule(
+        QStringLiteral("WinDrop"),
+        useMobileUi ? QStringLiteral("MobileMain") : QStringLiteral("Main"));
+
+    return app.exec();
 }
