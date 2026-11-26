@@ -1,219 +1,268 @@
 #include "discovery.h"
+#include "audit.h"
+#include "cryptoengine.h"
+
 #include <QDateTime>
-#include <QDebug>
+#include <QHostAddress>
+#include <QNetworkDatagram>
+#include <QNetworkInterface>
 
 namespace WinDrop::Net {
 
 DiscoveryService::DiscoveryService(QObject *parent)
     : QObject(parent)
 {
-    InitializeCriticalSection(&m_lock);
+    m_socket = new QUdpSocket(this);
+    connect(m_socket, &QUdpSocket::readyRead, this, &DiscoveryService::onReadyRead);
+
+    m_beaconTimer = new QTimer(this);
+    m_beaconTimer->setInterval(2000);
+    connect(m_beaconTimer, &QTimer::timeout, this, &DiscoveryService::sendBeaconNow);
+
+    m_pruneTimer = new QTimer(this);
+    m_pruneTimer->setInterval(2000);
+    connect(m_pruneTimer, &QTimer::timeout, this, &DiscoveryService::onPruneExpired);
 }
 
 DiscoveryService::~DiscoveryService()
 {
     stop();
-    DeleteCriticalSection(&m_lock);
 }
 
-void DiscoveryService::start(const QString &deviceAlias, const QString &myIp, int myPort)
+void DiscoveryService::start(const QString &deviceAlias,
+                             const QString &myIp,
+                             int myPort,
+                             const QString &myDeviceId,
+                             const QByteArray &myPublicKey,
+                             const QByteArray &myPrivateKey)
 {
-    if (m_running.load()) return;
+    if (m_running) stop();
 
     m_deviceAlias = deviceAlias;
     m_myIp = myIp;
     m_myPort = myPort;
-    m_running.store(true);
+    m_myDeviceId = myDeviceId;
+    m_myPublicKey = myPublicKey;
+    m_myPrivateKey = myPrivateKey;
 
-    m_beaconThread = std::thread(&DiscoveryService::beaconLoop, this);
-    m_listenThread = std::thread(&DiscoveryService::listenLoop, this);
+    m_socket->bind(QHostAddress::AnyIPv4,
+                   static_cast<quint16>(DISCOVERY_PORT),
+                   QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
+
+    m_running = true;
+    m_beaconTimer->start();
+    m_pruneTimer->start();
+    sendBeaconNow();
 }
 
 void DiscoveryService::stop()
 {
-    if (!m_running.load()) return;
-    m_running.store(false);
-
-    if (m_beaconThread.joinable()) m_beaconThread.join();
-    if (m_listenThread.joinable()) m_listenThread.join();
-
-    EnterCriticalSection(&m_lock);
+    if (!m_running) return;
+    m_running = false;
+    m_beaconTimer->stop();
+    m_pruneTimer->stop();
+    m_socket->close();
     m_nodes.clear();
-    LeaveCriticalSection(&m_lock);
+}
+
+QByteArray DiscoveryService::buildBeaconPacket() const
+{
+    QString safeAlias = m_deviceAlias;
+    safeAlias.replace('|', ' ');
+
+#ifdef Q_OS_ANDROID
+    const QString osLabel = QStringLiteral("Android");
+    const QString iconLabel = QStringLiteral("Phone");
+#else
+    const QString osLabel = QStringLiteral("Windows");
+    const QString iconLabel = QStringLiteral("PC");
+#endif
+
+    if (!m_myDeviceId.isEmpty() && !m_myPublicKey.isEmpty() && !m_myPrivateKey.isEmpty()) {
+        const QString pubB64 = QString::fromLatin1(
+            m_myPublicKey.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+        const qint64 ts = QDateTime::currentSecsSinceEpoch();
+
+        const QString core = QStringLiteral("WINDROP2|%1|%2|%3|%4|%5|%6|%7|%8")
+                                 .arg(safeAlias, m_myIp)
+                                 .arg(m_myPort)
+                                 .arg(osLabel, iconLabel, m_myDeviceId, pubB64)
+                                 .arg(ts);
+        const QByteArray coreUtf8 = core.toUtf8();
+        const QByteArray sig = WinDrop::Security::CryptoEngine::signData(m_myPrivateKey, coreUtf8);
+        const QByteArray sigB64 = sig.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+
+        return coreUtf8 + "|" + sigB64;
+    }
+
+    const QString legacy = QStringLiteral("WINDROP|%1|%2|%3|%4|%5")
+                               .arg(safeAlias, m_myIp)
+                               .arg(m_myPort)
+                               .arg(osLabel, iconLabel);
+    return legacy.toUtf8();
 }
 
 void DiscoveryService::sendBeaconNow()
 {
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    if (!m_running) return;
 
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s != INVALID_SOCKET) {
-        int bcast = 1;
-        setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
+    const QByteArray data = buildBeaconPacket();
+    const quint16 port = static_cast<quint16>(DISCOVERY_PORT);
 
-        QString msg = QString("WINDROP|%1|%2|%3|Windows|💻")
-            .arg(m_deviceAlias, m_myIp).arg(m_myPort);
-        QByteArray data = msg.toUtf8();
+    // 1. Общий широковещательный адрес 255.255.255.255
+    m_socket->writeDatagram(data, QHostAddress::Broadcast, port);
 
-        sockaddr_in dest{};
-        dest.sin_family = AF_INET;
-        dest.sin_port = htons(static_cast<u_short>(DISCOVERY_PORT));
-        dest.sin_addr.s_addr = INADDR_BROADCAST;
-
-        sendto(s, data.constData(), data.size(), 0, reinterpret_cast<sockaddr*>(&dest), sizeof(dest));
-        closesocket(s);
-    }
-    WSACleanup();
-}
-
-void DiscoveryService::beaconLoop()
-{
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
-
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) {
-        WSACleanup();
-        return;
-    }
-
-    int bcast = 1;
-    setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&bcast), sizeof(bcast));
-
-    sockaddr_in dest{};
-    dest.sin_family = AF_INET;
-    dest.sin_port = htons(static_cast<u_short>(DISCOVERY_PORT));
-    dest.sin_addr.s_addr = INADDR_BROADCAST;
-
-    while (m_running.load()) {
-        QString msg = QString("WINDROP|%1|%2|%3|Windows|💻")
-            .arg(m_deviceAlias, m_myIp).arg(m_myPort);
-        QByteArray data = msg.toUtf8();
-
-        sendto(s, data.constData(), data.size(), 0, reinterpret_cast<sockaddr*>(&dest), sizeof(dest));
-
-        // Спим 2 секунды (с частыми проверками на выход)
-        for (int i = 0; i < 20 && m_running.load(); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // 2. Широковещательные адреса подсетей всех активных Wi-Fi/Ethernet интерфейсов (важно для Windows <-> Android!)
+    for (const auto &iface : QNetworkInterface::allInterfaces()) {
+        if (!(iface.flags() & QNetworkInterface::IsUp) ||
+            !(iface.flags() & QNetworkInterface::IsRunning) ||
+            (iface.flags() & QNetworkInterface::IsLoopBack)) {
+            continue;
+        }
+        for (const auto &entry : iface.addressEntries()) {
+            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && !entry.broadcast().isNull()) {
+                m_socket->writeDatagram(data, entry.broadcast(), port);
+            }
         }
     }
-
-    closesocket(s);
-    WSACleanup();
 }
 
-void DiscoveryService::listenLoop()
+void DiscoveryService::onReadyRead()
 {
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
+    while (m_socket->hasPendingDatagrams()) {
+        const QNetworkDatagram dgram = m_socket->receiveDatagram();
+        const QByteArray rawBytes = dgram.data();
+        if (rawBytes.isEmpty()) continue;
 
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) {
-        WSACleanup();
-        return;
-    }
+        const QString raw = QString::fromUtf8(rawBytes);
 
-    int reuse = 1;
-    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&reuse), sizeof(reuse));
+        if (raw.startsWith(QStringLiteral("WINDROP2|"))) {
+            const int lastPipe = rawBytes.lastIndexOf('|');
+            if (lastPipe <= 0) continue;
 
-    // Таймаут на recvfrom, чтобы цикл не зависал при закрытии программы
-    DWORD timeoutMs = 1000;
-    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
+            const QByteArray coreBytes = rawBytes.left(lastPipe);
+            const QByteArray sigB64 = rawBytes.mid(lastPipe + 1);
+            const QStringList parts = QString::fromUtf8(coreBytes).split('|');
+            if (parts.size() < 9) continue;
 
-    sockaddr_in bindAddr{};
-    bindAddr.sin_family = AF_INET;
-    bindAddr.sin_port = htons(static_cast<u_short>(DISCOVERY_PORT));
-    bindAddr.sin_addr.s_addr = INADDR_ANY;
+            const QString alias = parts[1];
+            QString ip = parts[2];
+            if (ip.isEmpty() || ip == QStringLiteral("127.0.0.1")) {
+                ip = dgram.senderAddress().toString();
+                if (ip.startsWith(QStringLiteral("::ffff:"))) ip = ip.mid(7);
+            }
+            const int port = parts[3].toInt();
+            const QString osType = parts[4];
+            const QString icon = parts[5];
+            const QString peerDeviceId = parts[6];
+            const QByteArray pubKey = QByteArray::fromBase64(
+                parts[7].toLatin1(), QByteArray::Base64UrlEncoding);
+            const QByteArray sig = QByteArray::fromBase64(
+                sigB64, QByteArray::Base64UrlEncoding);
 
-    if (bind(s, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == SOCKET_ERROR) {
-        closesocket(s);
-        WSACleanup();
-        return;
-    }
+            const bool isSelf = (!m_myDeviceId.isEmpty() && peerDeviceId == m_myDeviceId) ||
+                                (ip == m_myIp && port == m_myPort);
+            if (isSelf || pubKey.isEmpty()) continue;
 
-    char buffer[1024];
+            const QString derivedId = WinDrop::Security::CryptoEngine::deriveDeviceId(pubKey);
+            const bool sigOk = (derivedId == peerDeviceId) &&
+                               WinDrop::Security::CryptoEngine::verifySignature(pubKey, coreBytes, sig);
 
-    while (m_running.load()) {
-        sockaddr_in senderAddr{};
-        int senderLen = sizeof(senderAddr);
+            if (sigOk) {
+                const QString nodeKey = !peerDeviceId.isEmpty()
+                                            ? peerDeviceId
+                                            : QStringLiteral("%1:%2").arg(ip).arg(port);
+                const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                const bool isNewNode = (m_nodes.find(nodeKey) == m_nodes.end());
 
-        int bytes = recvfrom(s, buffer, sizeof(buffer) - 1, 0, reinterpret_cast<sockaddr*>(&senderAddr), &senderLen);
-        if (bytes > 0) {
-            buffer[bytes] = '\0';
-            QString raw = QString::fromUtf8(buffer, bytes);
+                DeviceItem item;
+                item.id = QStringLiteral("%1:%2").arg(ip).arg(port);
+                item.alias = alias;
+                item.ip = ip;
+                item.deviceType = osType;
+                item.icon = icon;
+                item.isOnline = true;
+                item.isSelected = false;
+                item.deviceId = peerDeviceId;
+                item.publicKey = pubKey;
+                item.signatureVerified = true;
 
-            if (raw.startsWith("WINDROP|")) {
-                QStringList parts = raw.split('|');
-                if (parts.size() >= 6) {
-                    QString alias = parts[1];
-                    QString ip = parts[2];
-                    int port = parts[3].toInt();
-                    QString osType = parts[4];
-                    QString icon = parts[5];
+                m_nodes[nodeKey] = { item, now };
 
-                    // Игнорируем свои собственные широковещательные пакеты
-                    bool isSelf = (ip == m_myIp && port == m_myPort);
-
-                    if (!isSelf) {
-                        QString key = QString("%1:%2").arg(ip).arg(port);
-                        qint64 now = QDateTime::currentMSecsSinceEpoch();
-
-                        EnterCriticalSection(&m_lock);
-                        DeviceItem item;
-                        item.id = key;
-                        item.alias = alias;
-                        item.ip = ip;
-                        item.deviceType = QString("%1 • порт %2").arg(osType).arg(port);
-                        item.icon = icon;
-                        item.isOnline = true;
-                        item.isSelected = false;
-
-                        m_nodes[key] = { item, now };
-                        LeaveCriticalSection(&m_lock);
-
-                        notifyDevices();
-                    }
+                if (isNewNode) {
+                    WinDrop::Audit::AuditLogger::instance().log(
+                        QStringLiteral("NETWORK"), QStringLiteral("INFO"),
+                        ip,
+                        QStringLiteral("Обнаружен подписанный узел «%1» (%2, %3)").arg(alias, peerDeviceId, osType));
                 }
-            }
-        }
 
-        // Удаление неактивных устройств (не присылавших маяк дольше 6 секунд)
-        qint64 now = QDateTime::currentMSecsSinceEpoch();
-        bool changed = false;
-
-        EnterCriticalSection(&m_lock);
-        for (auto it = m_nodes.begin(); it != m_nodes.end(); ) {
-            if (now - it->second.lastSeenMs > 6000) {
-                it = m_nodes.erase(it);
-                changed = true;
+                notifyDevices();
             } else {
-                ++it;
+                WinDrop::Audit::AuditLogger::instance().log(
+                    QStringLiteral("AUTH"), QStringLiteral("WARN"),
+                    ip,
+                    QStringLiteral("Отброшен UDP-маяк с невалидной подписью Ed25519 (заявлен %1)").arg(peerDeviceId));
             }
-        }
-        LeaveCriticalSection(&m_lock);
+        } else if (raw.startsWith(QStringLiteral("WINDROP|"))) {
+            const QStringList parts = raw.split('|');
+            if (parts.size() < 6) continue;
 
-        if (changed) {
+            const QString alias = parts[1];
+            const QString ip = parts[2];
+            const int port = parts[3].toInt();
+            const QString osType = parts[4];
+            const QString icon = parts[5];
+
+            const bool isSelf = (ip == m_myIp && port == m_myPort);
+            if (isSelf) continue;
+
+            const QString key = QStringLiteral("%1:%2").arg(ip).arg(port);
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+            DeviceItem item;
+            item.id = key;
+            item.alias = alias;
+            item.ip = ip;
+            item.deviceType = osType;
+            item.icon = icon;
+            item.isOnline = true;
+            item.isSelected = false;
+            item.signatureVerified = false;
+
+            m_nodes[key] = { item, now };
             notifyDevices();
         }
     }
+}
 
-    closesocket(s);
-    WSACleanup();
+void DiscoveryService::onPruneExpired()
+{
+    if (!m_running) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool changed = false;
+
+    for (auto it = m_nodes.begin(); it != m_nodes.end(); ) {
+        if (now - it->second.lastSeenMs > 7000) {
+            it = m_nodes.erase(it);
+            changed = true;
+        } else {
+            ++it;
+        }
+    }
+
+    if (changed) {
+        notifyDevices();
+    }
 }
 
 void DiscoveryService::notifyDevices()
 {
     std::vector<DeviceItem> result;
-    EnterCriticalSection(&m_lock);
     result.reserve(m_nodes.size());
     for (const auto &pair : m_nodes) {
         result.push_back(pair.second.item);
     }
-    LeaveCriticalSection(&m_lock);
-
     emit devicesUpdated(result);
 }
 
 } // namespace WinDrop::Net
-

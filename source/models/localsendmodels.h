@@ -1,4 +1,5 @@
 #pragma once
+#include <QByteArray>
 #include <QString>
 #include <vector>
 
@@ -32,6 +33,11 @@ struct DeviceItem {
     QString icon;       // "💻", "📱", "🍎", "🐧", "📢"
     bool isOnline = true;
     bool isSelected = false;
+
+    // Криптографическая идентификация P2P
+    QString deviceId;             // "WD-7F3A-9C12"
+    QByteArray publicKey;         // ECDSA P-256 public key blob
+    bool signatureVerified = false;
 };
 
 struct AuditRecord {

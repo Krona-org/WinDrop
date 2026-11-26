@@ -47,8 +47,9 @@ struct MessageItem {
     QString senderId;
     bool isOutgoing = false;
     MessageType type = MessageType::Text;
-    QString content; // текст сообщения или имя файла
-    QString extraInfo; // размер файла (например: "4.8 MB") или ссылка
+    QString content;   // текст сообщения или имя файла
+    QString extraInfo; // размер файла (например: "4.8 МБ")
+    QString filePath;  // путь к файлу на диске или Android content:// URI
     QString time;
     bool isDelivered = true;
 };

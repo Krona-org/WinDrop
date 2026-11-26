@@ -1,15 +1,9 @@
 #pragma once
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <windows.h>
-
 #include <QObject>
 #include <QString>
+#include <QTcpServer>
 #include <atomic>
-#include <string>
-#include <thread>
-#include <vector>
 #include <functional>
 
 #include "protocol.h"
@@ -20,12 +14,12 @@ class Server : public QObject {
     Q_OBJECT
 
 public:
-    using ConfirmCallback = std::function<bool(const QString &fileName, uint64_t size, const QString &sender)>;
+    using ConfirmCallback = std::function<bool(const QString &fileName, uint64_t size, const QString &sender, const QString &senderIp, const QString &senderDeviceId)>;
 
     explicit Server(QObject *parent = nullptr);
     ~Server() override;
 
-    // Запуск сервера с автоматическим подбором свободного порта (8000..8010)
+    // Запуск TCP-сервера с автоматическим подбором свободного порта (8000..8015)
     bool start(int port = DEFAULT_PORT);
     void stop();
 
@@ -35,11 +29,11 @@ public:
     void setDownloadFolder(const QString &path) { m_downloadFolder = path; }
     [[nodiscard]] QString getDownloadFolder() const { return m_downloadFolder; }
 
-    void setConfirmCallback(ConfirmCallback cb) { m_confirmCallback = cb; }
+    void setConfirmCallback(ConfirmCallback cb) { m_confirmCallback = std::move(cb); }
     void setQuickSave(bool enabled) { m_quickSave = enabled; }
     [[nodiscard]] bool isQuickSave() const { return m_quickSave; }
 
-    // Получить реальный физический IP-адрес Wi-Fi/Ethernet адаптера (без WSL/Hyper-V)
+    // Получить реальный физический IPv4-адрес Wi-Fi/Ethernet адаптера
     [[nodiscard]] static QString getLocalIpAddress();
 
 signals:
@@ -48,23 +42,22 @@ signals:
     void fileTransferStarted(const QString &fileName, uint64_t totalBytes, const QString &sender);
     void fileTransferProgress(const QString &fileName, uint64_t receivedBytes, uint64_t totalBytes);
     void fileTransferCompleted(const QString &fileName, const QString &savedPath, uint64_t totalBytes);
+    void fileTransferCompletedFrom(const QString &fileName, const QString &savedPath, uint64_t totalBytes, const QString &sender, const QString &senderIp, const QString &senderDeviceId);
     void textMessageReceived(const QString &sender, const QString &text, bool isBroadcast);
+    void textMessageReceivedFrom(const QString &sender, const QString &senderIp, const QString &senderDeviceId, const QString &text, bool isBroadcast);
     void logMessage(const QString &logText);
 
 private:
+    class InternalTcpServer;
+
     std::atomic<bool> m_isRunning{false};
-    SOCKET m_listenSocket = INVALID_SOCKET;
+    InternalTcpServer *m_tcpServer = nullptr;
     int m_port = DEFAULT_PORT;
-    QString m_downloadFolder = "Загрузки";
+    QString m_downloadFolder;
     bool m_quickSave = false;
     ConfirmCallback m_confirmCallback = nullptr;
 
-    std::thread m_listenerThread;
-    CRITICAL_SECTION m_clientsLock;
-
-    void listenerLoop();
-    void handleClient(SOCKET clientSocket, sockaddr_in clientAddr);
-    static bool receiveExact(SOCKET s, void *buffer, size_t length);
+    void handleClientDescriptor(qintptr socketDescriptor);
 };
 
 } // namespace WinDrop::Net

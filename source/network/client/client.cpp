@@ -1,8 +1,42 @@
 #include "client.h"
+#include "audit.h"
+
+#include <QFile>
 #include <QFileInfo>
+#include <QTcpSocket>
 #include <vector>
 
 namespace WinDrop::Net {
+
+namespace {
+
+bool sendAllSocket(QTcpSocket &sock, const void *data, size_t length) {
+    const char *ptr = static_cast<const char *>(data);
+    size_t total = 0;
+    while (total < length) {
+        const qint64 n = sock.write(ptr + total, static_cast<qint64>(length - total));
+        if (n <= 0) return false;
+        total += static_cast<size_t>(n);
+        if (!sock.waitForBytesWritten(8000)) return false;
+    }
+    return true;
+}
+
+bool receiveExactSocket(QTcpSocket &sock, void *buffer, size_t length) {
+    char *ptr = static_cast<char *>(buffer);
+    size_t total = 0;
+    while (total < length) {
+        if (sock.bytesAvailable() == 0) {
+            if (!sock.waitForReadyRead(30000)) return false;
+        }
+        const qint64 n = sock.read(ptr + total, static_cast<qint64>(length - total));
+        if (n <= 0) return false;
+        total += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+} // namespace
 
 Client::Client(QObject *parent)
     : QObject(parent)
@@ -16,41 +50,15 @@ Client::~Client()
     }
 }
 
-bool Client::sendAll(SOCKET s, const void *data, size_t length)
-{
-    size_t total = 0;
-    const char *ptr = static_cast<const char*>(data);
-    while (total < length) {
-        int sent = send(s, ptr + total, static_cast<int>(length - total), 0);
-        if (sent <= 0) {
-            return false;
-        }
-        total += sent;
-    }
-    return true;
-}
-
-bool Client::receiveExact(SOCKET s, void *buffer, size_t length)
-{
-    size_t total = 0;
-    char *ptr = static_cast<char*>(buffer);
-    while (total < length) {
-        int bytes = recv(s, ptr + total, static_cast<int>(length - total), 0);
-        if (bytes <= 0) {
-            return false;
-        }
-        total += bytes;
-    }
-    return true;
-}
-
 void Client::sendFileAsync(const QString &targetIp, int port,
                            const QString &filePath,
                            const QString &senderName,
-                           const QString &recipientName)
+                           const QString &recipientName,
+                           TargetMode mode,
+                           const QString &senderDeviceId)
 {
     if (m_isSending.load()) {
-        emit transferFailed("Уже выполняется отправка другого файла");
+        emit transferFailed(QStringLiteral("Уже выполняется отправка другого файла"));
         return;
     }
 
@@ -60,102 +68,52 @@ void Client::sendFileAsync(const QString &targetIp, int port,
 
     m_isSending.store(true);
 
-    m_workerThread = std::thread([this, targetIp, port, filePath, senderName, recipientName]() {
-        std::wstring wFilePath = filePath.toStdWString();
-        QString fileName = QFileInfo(filePath).fileName();
-
-        HANDLE hFile = CreateFileW(
-            wFilePath.c_str(),
-            GENERIC_READ,
-            FILE_SHARE_READ,
-            NULL,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            NULL
-        );
-
-        if (hFile == INVALID_HANDLE_VALUE) {
-            emit transferFailed(QString("Не удалось открыть файл: %1").arg(fileName));
+    m_workerThread = std::thread([this, targetIp, port, filePath, senderName, recipientName, mode, senderDeviceId]() {
+        QFile file(filePath);
+        const QString fileName = QFileInfo(filePath).fileName();
+        if (!file.open(QIODevice::ReadOnly)) {
+            emit transferFailed(QStringLiteral("Не удалось открыть файл: %1").arg(fileName));
             m_isSending.store(false);
             return;
         }
 
-        LARGE_INTEGER liSize{};
-        if (!GetFileSizeEx(hFile, &liSize)) {
-            CloseHandle(hFile);
-            emit transferFailed("Не удалось определить размер файла");
-            m_isSending.store(false);
-            return;
-        }
-
-        uint64_t fileSize = static_cast<uint64_t>(liSize.QuadPart);
+        const uint64_t fileSize = static_cast<uint64_t>(file.size());
         emit transferStarted(fileName, fileSize);
 
-        WSADATA wsaData{};
-        if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) {
-            CloseHandle(hFile);
-            emit transferFailed("Ошибка инициализации Winsock на клиенте");
-            m_isSending.store(false);
-            return;
-        }
-
-        SOCKET clientSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (clientSocket == INVALID_SOCKET) {
-            CloseHandle(hFile);
-            WSACleanup();
-            emit transferFailed("Не удалось создать клиентский сокет");
-            m_isSending.store(false);
-            return;
-        }
-
-        sockaddr_in serverAddr{};
-        serverAddr.sin_family = AF_INET;
-        serverAddr.sin_port = htons(static_cast<u_short>(port));
-        inet_pton(AF_INET, targetIp.toUtf8().constData(), &serverAddr.sin_addr);
-
-        if (::connect(clientSocket, reinterpret_cast<sockaddr*>(&serverAddr), sizeof(serverAddr)) == SOCKET_ERROR) {
-            CloseHandle(hFile);
-            closesocket(clientSocket);
-            WSACleanup();
-            emit transferFailed(QString("Не удалось подключиться к %1:%2").arg(targetIp).arg(port));
+        QTcpSocket socket;
+        socket.connectToHost(targetIp, static_cast<quint16>(port));
+        if (!socket.waitForConnected(5000)) {
+            emit transferFailed(QStringLiteral("Не удалось подключиться к %1:%2").arg(targetIp).arg(port));
             m_isSending.store(false);
             return;
         }
 
         Packet req = Packet::makeFileRequest(
-            fileName.toStdWString(),
+            fileName.toUtf8().toStdString(),
             fileSize,
-            senderName.toStdWString(),
-            recipientName.toStdWString()
+            senderName.toUtf8().toStdString(),
+            recipientName.toUtf8().toStdString(),
+            mode,
+            senderDeviceId.toUtf8().toStdString()
         );
 
-        auto reqBytes = req.serialize();
-        if (!sendAll(clientSocket, reqBytes.data(), reqBytes.size())) {
-            CloseHandle(hFile);
-            closesocket(clientSocket);
-            WSACleanup();
-            emit transferFailed("Не удалось отправить запрос передачи");
+        const auto reqBytes = req.serialize();
+        if (!sendAllSocket(socket, reqBytes.data(), reqBytes.size())) {
+            emit transferFailed(QStringLiteral("Не удалось отправить запрос передачи"));
             m_isSending.store(false);
             return;
         }
 
         PacketHeader respHdr{};
-        if (!receiveExact(clientSocket, &respHdr, sizeof(respHdr)) ||
-            respHdr.type != PacketType::FileSendResponse) 
-        {
-            CloseHandle(hFile);
-            closesocket(clientSocket);
-            WSACleanup();
-            emit transferFailed("Сервер не ответил на запрос передачи");
+        if (!receiveExactSocket(socket, &respHdr, sizeof(respHdr)) ||
+            respHdr.type != PacketType::FileSendResponse) {
+            emit transferFailed(QStringLiteral("Получатель не ответил на запрос передачи"));
             m_isSending.store(false);
             return;
         }
 
         if (respHdr.reserved == 0) {
-            CloseHandle(hFile);
-            closesocket(clientSocket);
-            WSACleanup();
-            emit transferFailed("Получатель отклонил прием файла");
+            emit transferFailed(QStringLiteral("Получатель отклонил приём файла"));
             m_isSending.store(false);
             return;
         }
@@ -165,74 +123,68 @@ void Client::sendFileAsync(const QString &targetIp, int port,
         uint64_t chunkIndex = 0;
 
         while (totalSent < fileSize) {
-            DWORD bytesToRead = static_cast<DWORD>(std::min<uint64_t>(CHUNK_SIZE, fileSize - totalSent));
-            DWORD bytesRead = 0;
+            const qint64 bytesRead = file.read(
+                reinterpret_cast<char *>(chunkBuffer.data()),
+                static_cast<qint64>(std::min<uint64_t>(CHUNK_SIZE, fileSize - totalSent)));
+            if (bytesRead <= 0) break;
 
-            if (!ReadFile(hFile, chunkBuffer.data(), bytesToRead, &bytesRead, NULL) || bytesRead == 0) {
+            Packet chunk = Packet::makeChunk(
+                chunkIndex++,
+                std::span<const uint8_t>(chunkBuffer.data(), static_cast<size_t>(bytesRead)));
+            const auto chunkBytes = chunk.serialize();
+            if (!sendAllSocket(socket, chunkBytes.data(), chunkBytes.size())) {
                 break;
             }
 
-            Packet chunk = Packet::makeChunk(chunkIndex++, std::span<const uint8_t>(chunkBuffer.data(), bytesRead));
-            auto chunkBytes = chunk.serialize();
-
-            if (!sendAll(clientSocket, chunkBytes.data(), chunkBytes.size())) {
-                break;
-            }
-
-            totalSent += bytesRead;
+            totalSent += static_cast<uint64_t>(bytesRead);
             emit transferProgress(totalSent, fileSize);
         }
 
         if (totalSent == fileSize) {
             Packet endPkt(PacketType::FileTransferEnd);
-            auto endBytes = endPkt.serialize();
-            sendAll(clientSocket, endBytes.data(), endBytes.size());
+            const auto endBytes = endPkt.serialize();
+            sendAllSocket(socket, endBytes.data(), endBytes.size());
+
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("SUCCESS"),
+                targetIp,
+                QStringLiteral("Отправлен файл «%1» (%2 байт) → %3:%4")
+                    .arg(fileName).arg(fileSize).arg(targetIp).arg(port));
             emit transferCompleted(fileName, fileSize);
         } else {
-            emit transferFailed("Передача была прервана из-за ошибки сети");
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("ERROR"),
+                targetIp,
+                QStringLiteral("Обрыв отправки файла «%1» на %2:%3").arg(fileName, targetIp).arg(port));
+            emit transferFailed(QStringLiteral("Передача была прервана из-за ошибки сети"));
         }
 
-        CloseHandle(hFile);
-        closesocket(clientSocket);
-        WSACleanup();
-
+        socket.disconnectFromHost();
         m_isSending.store(false);
     });
 }
 
 void Client::sendMessageAsync(const QString &targetIp, int port,
                               const QString &sender, const QString &recipient,
-                              const QString &text, bool isBroadcast)
+                              const QString &text, TargetMode mode,
+                              const QString &senderDeviceId)
 {
-    std::thread([targetIp, port, sender, recipient, text, isBroadcast]() {
-        WSADATA wsaData{};
-        if (WSAStartup(MAKEWORD(2, 2), &wsaData) != 0) return;
-
-        SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if (s == INVALID_SOCKET) {
-            WSACleanup();
-            return;
-        }
-
-        sockaddr_in serverAddr{};
-        serverAddr.sin_family = AF_INET;
-        serverAddr.sin_port = htons(static_cast<u_short>(port));
-        inet_pton(AF_INET, targetIp.toUtf8().constData(), &serverAddr.sin_addr);
-
-        if (::connect(s, reinterpret_cast<sockaddr*>(&serverAddr), sizeof(serverAddr)) != SOCKET_ERROR) {
-            Packet p(PacketType::TextMessage, isBroadcast ? TargetMode::Broadcast : TargetMode::Direct);
+    std::thread([targetIp, port, sender, recipient, text, mode, senderDeviceId]() {
+        QTcpSocket socket;
+        socket.connectToHost(targetIp, static_cast<quint16>(port));
+        if (socket.waitForConnected(4000)) {
+            Packet p(PacketType::TextMessage, mode);
             TextMessagePayload payload{};
-            wcsncpy_s(payload.sender, sender.toStdWString().c_str(), 63);
-            wcsncpy_s(payload.recipient, recipient.toStdWString().c_str(), 63);
-            wcsncpy_s(payload.text, text.toStdWString().c_str(), 1023);
+            copyUtf8(payload.sender, sizeof(payload.sender), sender.toUtf8().toStdString());
+            copyUtf8(payload.recipient, sizeof(payload.recipient), recipient.toUtf8().toStdString());
+            copyUtf8(payload.text, sizeof(payload.text), text.toUtf8().toStdString());
+            copyUtf8(payload.senderDeviceId, sizeof(payload.senderDeviceId), senderDeviceId.toUtf8().toStdString());
 
-            p.setPayload({ reinterpret_cast<const uint8_t*>(&payload), sizeof(payload) });
-            auto bytes = p.serialize();
-            sendAll(s, bytes.data(), bytes.size());
+            p.setPayload({reinterpret_cast<const uint8_t *>(&payload), sizeof(payload)});
+            const auto bytes = p.serialize();
+            sendAllSocket(socket, bytes.data(), bytes.size());
+            socket.disconnectFromHost();
         }
-
-        closesocket(s);
-        WSACleanup();
     }).detach();
 }
 
