@@ -1,9 +1,11 @@
 # Build directories
 build/
+build-android/
 bin/
 dist/
 out/
 CMakeUserPresets.json
+.qmlls.ini
 
 # VS Code / IDE
 .vscode/*
