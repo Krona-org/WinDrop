@@ -85,6 +85,15 @@ target_link_libraries(WinDrop PRIVATE
     Qt6::Network
 )
 
+if(NOT MSVC)
+    target_compile_options(WinDrop PRIVATE
+        $<$<CONFIG:Release>:-O3 -DNDEBUG -fno-math-errno>
+    )
+    target_link_options(WinDrop PRIVATE
+        $<$<CONFIG:Release>:-s>
+    )
+endif()
+
 if(WIN32)
     set_target_properties(WinDrop PROPERTIES
         WIN32_EXECUTABLE TRUE
