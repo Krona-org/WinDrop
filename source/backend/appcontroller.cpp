@@ -14,6 +14,21 @@
 
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
+#include <jni.h>
+#endif
+
+static std::atomic<AppController *> g_appControllerInstance{nullptr};
+
+#ifdef Q_OS_ANDROID
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_windrop_app_WinDropActivity_nativeHandleBack(JNIEnv *, jclass) {
+    return AppController::handleNativeAndroidBack() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_windrop_app_WinDropActivity_nativeSetKeyboardHeight(JNIEnv *, jclass, jint heightDp) {
+    AppController::setNativeKeyboardHeight(static_cast<int>(heightDp));
+}
 #endif
 
 AppController::AppController(QObject *parent)
@@ -22,6 +37,7 @@ AppController::AppController(QObject *parent)
     , m_chatModel(new ChatListModel(this))
     , m_messageModel(new MessageListModel(this))
     , m_auditModel(new WinDrop::Audit::AuditLogModel(this)) {
+    g_appControllerInstance.store(this);
     m_server = new WinDrop::Net::Server(this);
 #ifdef Q_OS_ANDROID
     m_downloadFolder = QStringLiteral("Загрузки/WinDrop");
@@ -86,6 +102,36 @@ AppController::AppController(QObject *parent)
                 msg.type = MessageType::File;
                 msg.content = fileName;
                 msg.extraInfo = formatSize(totalBytes);
+                msg.filePath = savedPath;
+                msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
+                msg.isDelivered = true;
+
+                const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
+                recordChatMessage(targetChatId, msg, !isViewingThisChat);
+                emit activeChatChanged();
+            });
+
+    connect(m_server, &WinDrop::Net::Server::folderTransferCompletedFrom, this,
+            [this](const QString &folderName, const QString &savedPath, uint64_t totalBytes,
+                   uint32_t verifiedFiles, uint32_t corruptedFiles, bool rootHashMatch,
+                   const QString &sender, const QString &senderIp, const QString &senderDeviceId) {
+                const QString integrityTag = (corruptedFiles == 0 && rootHashMatch)
+                    ? QStringLiteral("SHA-256 ✓")
+                    : QStringLiteral("повреждено: %1").arg(corruptedFiles);
+                finishTransferUi(QStringLiteral("✓ Каталог «%1» получен (%2 файлов • %3)")
+                                     .arg(folderName).arg(verifiedFiles).arg(integrityTag));
+
+                const QString targetChatId = m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
+                MessageItem msg;
+                msg.id = QStringLiteral("in_dir_%1").arg(QDateTime::currentMSecsSinceEpoch());
+                msg.senderName = sender.isEmpty() ? senderIp : sender;
+                msg.senderId = senderDeviceId.isEmpty() ? senderIp : senderDeviceId;
+                msg.isOutgoing = false;
+                msg.type = MessageType::File;
+                msg.content = QStringLiteral("📁 %1").arg(folderName);
+                msg.extraInfo = QStringLiteral("%1 файлов • %2 • %3")
+                                    .arg(verifiedFiles)
+                                    .arg(formatSize(totalBytes), integrityTag);
                 msg.filePath = savedPath;
                 msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
                 msg.isDelivered = true;
@@ -168,6 +214,8 @@ AppController::AppController(QObject *parent)
 }
 
 AppController::~AppController() {
+    AppController *expected = this;
+    g_appControllerInstance.compare_exchange_strong(expected, nullptr);
     {
         std::lock_guard<std::mutex> lock(m_confirmMutex);
         m_shuttingDown = true;
@@ -799,7 +847,11 @@ void AppController::sendToDevice(const QString &deviceId) {
     startTransferUi(QStringLiteral("Передача на %1").arg(dev->alias),
                     first.name, first.sizeStr);
 
-    m_client->sendFileAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias, WinDrop::Net::TargetMode::Direct, myDeviceId());
+    if (QFileInfo(m_selectedFilePath).isDir()) {
+        m_client->sendFolderAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias, WinDrop::Net::TargetMode::Direct, myDeviceId());
+    } else {
+        m_client->sendFileAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias, WinDrop::Net::TargetMode::Direct, myDeviceId());
+    }
 }
 
 void AppController::addManualDevice(const QString &ipInput) {
@@ -963,14 +1015,35 @@ void AppController::sendChatMessage(const QString &text) {
 }
 
 void AppController::sendChatFile(const QUrl &fileUrl) {
-    const QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
+    QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
     if (localPath.isEmpty()) return;
+
+#ifdef Q_OS_ANDROID
+    if (localPath.startsWith(QStringLiteral("content://"))) {
+        QJniObject jUri = QJniObject::fromString(localPath);
+        QJniObject jCopied = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity",
+            "copyContentUriToOutgoing",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            jUri.object<jstring>());
+        if (jCopied.isValid()) {
+            const QString copiedPath = jCopied.toString();
+            if (!copiedPath.isEmpty()) {
+                localPath = copiedPath;
+            }
+        }
+    }
+#endif
+
+    QFileInfo fi(localPath);
+    if (!fi.exists()) return;
+    if (fi.isDir()) {
+        sendChatFolder(QUrl::fromLocalFile(localPath));
+        return;
+    }
 
     const auto *chat = m_chatModel->findById(m_activeChatId);
     if (!chat) return;
-
-    QFileInfo fi(localPath);
-    if (!fi.exists() || fi.isDir()) return;
 
     const QString sizeStr = formatSize(static_cast<uint64_t>(fi.size()));
     const QString msgId = QStringLiteral("file_%1").arg(QDateTime::currentMSecsSinceEpoch());
@@ -1045,6 +1118,107 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
     }
 }
 
+void AppController::sendChatFolder(const QUrl &folderUrl) {
+    QString localPath = folderUrl.isLocalFile() ? folderUrl.toLocalFile() : folderUrl.toString();
+    if (localPath.isEmpty()) return;
+
+#ifdef Q_OS_ANDROID
+    if (localPath.startsWith(QStringLiteral("content://"))) {
+        QJniObject jUri = QJniObject::fromString(localPath);
+        QJniObject jCopied = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity",
+            "copyContentTreeToOutgoing",
+            "(Ljava/lang/String;)Ljava/lang/String;",
+            jUri.object<jstring>());
+        if (jCopied.isValid()) {
+            const QString copiedDir = jCopied.toString();
+            if (!copiedDir.isEmpty()) {
+                localPath = copiedDir;
+            }
+        }
+    }
+#endif
+
+    const auto *chat = m_chatModel->findById(m_activeChatId);
+    if (!chat) return;
+
+    QFileInfo fi(localPath);
+    if (!fi.exists() || !fi.isDir()) {
+        emit notificationRequested(
+            QStringLiteral("Отправка каталога"),
+            QStringLiteral("Выбранный каталог недоступен для чтения."),
+            true);
+        return;
+    }
+
+    QString folderName = QDir(fi.absoluteFilePath()).dirName();
+    if (folderName.isEmpty()) folderName = QStringLiteral("Каталог");
+
+    const QString msgId = QStringLiteral("dir_%1").arg(QDateTime::currentMSecsSinceEpoch());
+
+    if (chat->isBroadcast) {
+        if (m_discoveredDevices.empty()) {
+            emit notificationRequested(
+                QStringLiteral("Отправка каталога"),
+                QStringLiteral("В локальной сети пока нет других онлайн-устройств."),
+                false);
+            return;
+        }
+        for (const auto &dev : m_discoveredDevices) {
+            int port = 8000;
+            if (dev.id.contains(':')) {
+                bool ok = false;
+                int p = dev.id.section(':', -1).toInt(&ok);
+                if (ok && p > 0) port = p;
+            }
+            enqueueFileJob({dev.ip, port, fi.absoluteFilePath(), dev.alias, WinDrop::Net::TargetMode::Broadcast, m_activeChatId, msgId, true});
+        }
+    } else if (chat->isGroup) {
+        int queuedOnline = 0;
+        int queuedOffline = 0;
+        for (const QString &memberId : chat->memberIds) {
+            const auto *m = m_chatModel->findById(memberId);
+            if (!m) continue;
+            if (m->isOnline && !m->ip.isEmpty()) {
+                enqueueFileJob({m->ip, m->port, fi.absoluteFilePath(), m->title, WinDrop::Net::TargetMode::Group, m_activeChatId, msgId, true});
+                ++queuedOnline;
+            } else {
+                m_pendingDeliveries.push_back({memberId, msgId, true, fi.absoluteFilePath(), true});
+                ++queuedOffline;
+            }
+        }
+        WinDrop::Audit::AuditLogger::instance().log(
+            QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
+            chat->title,
+            QStringLiteral("Групповая отправка каталога «%1»: %2 онлайн, %3 в очереди оффлайн")
+                .arg(folderName).arg(queuedOnline).arg(queuedOffline));
+    } else {
+        if (chat->isOnline && !chat->ip.isEmpty()) {
+            enqueueFileJob({chat->ip, chat->port, fi.absoluteFilePath(), chat->title, WinDrop::Net::TargetMode::Direct, m_activeChatId, msgId, true});
+        } else {
+            m_pendingDeliveries.push_back({chat->id, msgId, true, fi.absoluteFilePath(), false});
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
+                chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
+                QStringLiteral("Каталог «%1» для %2 поставлен в очередь отложенной доставки").arg(folderName, chat->title));
+        }
+    }
+
+    MessageItem msg;
+    msg.id = msgId;
+    msg.senderName = m_deviceAlias;
+    msg.senderId = myDeviceId();
+    msg.isOutgoing = true;
+    msg.type = MessageType::File;
+    msg.content = QStringLiteral("📁 %1").arg(folderName);
+    msg.extraInfo = QStringLiteral("Каталог • потоковая передача SHA-256");
+    msg.filePath = fi.absoluteFilePath();
+    msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
+    msg.isDelivered = false;
+
+    recordChatMessage(m_activeChatId, msg, false);
+}
+
 void AppController::openChatFile(const QString &filePath, const QString &fileName) {
     if (filePath.isEmpty()) {
         emit notificationRequested(
@@ -1054,21 +1228,31 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
         return;
     }
 
+    const QFileInfo fi(filePath);
+    if (fi.exists() && fi.isDir()) {
 #ifdef Q_OS_ANDROID
-    if (filePath.startsWith(QStringLiteral("content://"))) {
-        QJniObject jUri = QJniObject::fromString(filePath);
-        QJniObject jName = QJniObject::fromString(fileName);
-        const jboolean ok = QJniObject::callStaticMethod<jboolean>(
-            "org/windrop/app/WinDropActivity",
-            "openContentUri",
-            "(Ljava/lang/String;Ljava/lang/String;)Z",
-            jUri.object<jstring>(),
-            jName.object<jstring>());
-        if (ok) return;
+        QString title = fileName.isEmpty() ? QDir(fi.absoluteFilePath()).dirName() : fileName;
+        emit folderViewerRequested(fi.absoluteFilePath(), title);
+        return;
+#else
+        QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath()));
+        return;
+#endif
     }
+
+#ifdef Q_OS_ANDROID
+    QJniObject jUri = QJniObject::fromString(filePath);
+    QJniObject jName = QJniObject::fromString(fileName);
+    const jboolean ok = QJniObject::callStaticMethod<jboolean>(
+        "org/windrop/app/WinDropActivity",
+        "openContentUri",
+        "(Ljava/lang/String;Ljava/lang/String;)Z",
+        jUri.object<jstring>(),
+        jName.object<jstring>());
+    if (ok) return;
 #endif
 
-    if (QFileInfo::exists(filePath)) {
+    if (fi.exists()) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(filePath));
     } else if (filePath.startsWith(QStringLiteral("content://")) || filePath.startsWith(QStringLiteral("file://"))) {
         QDesktopServices::openUrl(QUrl(filePath));
@@ -1078,6 +1262,66 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
             QStringLiteral("Не удалось открыть «%1» — возможно, файл был перемещён или удалён.").arg(fileName.isEmpty() ? filePath : fileName),
             true);
     }
+}
+
+QVariantList AppController::listFolderEntries(const QString &dirPath) const {
+    QVariantList out;
+    QDir dir(dirPath);
+    if (!dir.exists()) return out;
+
+    const QFileInfoList entries = dir.entryInfoList(
+        QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+        QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+
+    for (const QFileInfo &e : entries) {
+        QVariantMap item;
+        item.insert(QStringLiteral("name"), e.fileName());
+        item.insert(QStringLiteral("path"), e.absoluteFilePath());
+        item.insert(QStringLiteral("isDir"), e.isDir());
+        if (e.isDir()) {
+            const int subCount = QDir(e.absoluteFilePath()).entryList(
+                QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size();
+            item.insert(QStringLiteral("sizeText"), QStringLiteral("Папка • %1 эл.").arg(subCount));
+        } else {
+            item.insert(QStringLiteral("sizeText"), formatSize(static_cast<uint64_t>(std::max<qint64>(0, e.size()))));
+        }
+        out.push_back(item);
+    }
+    return out;
+}
+
+QString AppController::parentFolderPath(const QString &currentPath, const QString &rootPath) const {
+    const QString cleanCurr = QDir::cleanPath(currentPath);
+    const QString cleanRoot = QDir::cleanPath(rootPath);
+    if (cleanCurr == cleanRoot || cleanCurr.isEmpty()) return cleanRoot;
+    QDir d(cleanCurr);
+    if (!d.cdUp()) return cleanRoot;
+    const QString up = QDir::cleanPath(d.absolutePath());
+    if (!up.startsWith(cleanRoot)) return cleanRoot;
+    return up;
+}
+
+void AppController::exportLocalFileToDownloads(const QString &localPath) {
+    QFileInfo fi(localPath);
+    if (!fi.exists() || !fi.isFile()) return;
+#ifdef Q_OS_ANDROID
+    QJniObject jSrc = QJniObject::fromString(fi.absoluteFilePath());
+    QJniObject jName = QJniObject::fromString(fi.fileName());
+    QJniObject jUri = QJniObject::callStaticObjectMethod(
+        "org/windrop/app/WinDropActivity",
+        "saveToPublicDownloads",
+        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+        jSrc.object<jstring>(),
+        jName.object<jstring>());
+    const bool ok = jUri.isValid() && !jUri.toString().isEmpty();
+    emit notificationRequested(
+        ok ? QStringLiteral("Сохранено в Загрузки") : QStringLiteral("Ошибка сохранения"),
+        ok ? QStringLiteral("Файл «%1» скопирован в «Загрузки/WinDrop».").arg(fi.fileName())
+           : QStringLiteral("Не удалось скопировать «%1» в папку Загрузки.").arg(fi.fileName()),
+        !ok);
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absolutePath()));
+#endif
 }
 
 void AppController::promoteActiveChatToFriend() {
@@ -1132,24 +1376,41 @@ void AppController::processNextFileJob() {
     m_fileJobRunning = true;
 
     QFileInfo fi(m_currentFileJob.filePath);
-    const QString sizeStr = formatSize(static_cast<uint64_t>(fi.size()));
+    const bool isDirJob = m_currentFileJob.isFolder || fi.isDir();
+    const QString labelName = isDirJob
+        ? (QStringLiteral("📁 ") + QDir(fi.absoluteFilePath()).dirName())
+        : fi.fileName();
+    const QString sizeStr = isDirJob
+        ? QStringLiteral("Каталог • SHA-256")
+        : formatSize(static_cast<uint64_t>(fi.size()));
     const QString queueSuffix = m_fileQueue.empty()
         ? QString()
         : QStringLiteral(" (+%1 в очереди)").arg(m_fileQueue.size());
 
     startTransferUi(
         QStringLiteral("Отправка → %1%2").arg(m_currentFileJob.recipientName, queueSuffix),
-        fi.fileName(),
+        labelName,
         sizeStr);
 
-    m_client->sendFileAsync(
-        m_currentFileJob.targetIp,
-        m_currentFileJob.port,
-        m_currentFileJob.filePath,
-        m_deviceAlias,
-        m_currentFileJob.recipientName,
-        m_currentFileJob.mode,
-        myDeviceId());
+    if (isDirJob) {
+        m_client->sendFolderAsync(
+            m_currentFileJob.targetIp,
+            m_currentFileJob.port,
+            m_currentFileJob.filePath,
+            m_deviceAlias,
+            m_currentFileJob.recipientName,
+            m_currentFileJob.mode,
+            myDeviceId());
+    } else {
+        m_client->sendFileAsync(
+            m_currentFileJob.targetIp,
+            m_currentFileJob.port,
+            m_currentFileJob.filePath,
+            m_deviceAlias,
+            m_currentFileJob.recipientName,
+            m_currentFileJob.mode,
+            myDeviceId());
+    }
 }
 
 void AppController::flushPendingDeliveries() {
@@ -1166,7 +1427,8 @@ void AppController::flushPendingDeliveries() {
                 : WinDrop::Net::TargetMode::Direct;
 
             if (pd.isFile) {
-                enqueueFileJob({peer->ip, peer->port, pd.textOrFilePath, peer->title, mode, pd.targetChatId, pd.messageId});
+                const bool isDirPending = QFileInfo(pd.textOrFilePath).isDir();
+                enqueueFileJob({peer->ip, peer->port, pd.textOrFilePath, peer->title, mode, pd.targetChatId, pd.messageId, isDirPending});
             } else {
                 m_client->sendMessageAsync(peer->ip, peer->port, m_deviceAlias, peer->title, pd.textOrFilePath, mode, myDeviceId());
                 markMessageDeliveredInHistory(pd.targetChatId, pd.messageId);
@@ -1296,6 +1558,43 @@ void AppController::verifyActiveChatFriend() {
     }
 }
 
+void AppController::setAndroidCanGoBack(bool can) {
+    m_androidCanGoBack.store(can);
+}
+
+bool AppController::triggerAndroidBack() {
+    if (!m_androidCanGoBack.load()) {
+        return false;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 prev = m_lastBackMs.load();
+    if (now - prev < 180) {
+        return true;
+    }
+    m_lastBackMs.store(now);
+    QMetaObject::invokeMethod(this, [this]() {
+        emit androidBackPressed();
+    }, Qt::QueuedConnection);
+    return true;
+}
+
+bool AppController::handleNativeAndroidBack() {
+    AppController *inst = g_appControllerInstance.load();
+    return inst ? inst->triggerAndroidBack() : false;
+}
+
+void AppController::setNativeKeyboardHeight(int heightDp) {
+    AppController *inst = g_appControllerInstance.load();
+    if (!inst) return;
+    const int clamped = std::max(0, heightDp);
+    QMetaObject::invokeMethod(inst, [inst, clamped]() {
+        if (inst->m_androidKeyboardHeight != clamped) {
+            inst->m_androidKeyboardHeight = clamped;
+            emit inst->androidKeyboardHeightChanged();
+        }
+    }, Qt::QueuedConnection);
+}
+
 QString AppController::auditLogPath() const {
     return QDir::toNativeSeparators(WinDrop::Audit::AuditLogger::instance().logFilePath());
 }
@@ -1380,24 +1679,63 @@ void AppController::startTransferUi(const QString &title, const QString &fileNam
     m_transferStats = QStringLiteral("0% • Подключение к сокету...");
     m_transferFinished = false;
     m_transferActive = true;
+    m_transferTotalBytes = 0;
+    m_lastSpeedBytes = 0;
+    m_lastSpeedMs = 0;
+    m_smoothedSpeedMBs = 0.0;
+    m_transferTimer.restart();
     emit transferStateChanged();
 }
 
 void AppController::updateTransferUi(uint64_t transferred, uint64_t total) {
     if (total == 0) return;
+    m_transferTotalBytes = total;
     m_transferProgress = static_cast<int>((transferred * 100) / total);
-    const double mbSent = static_cast<double>(transferred) / (1024.0 * 1024.0);
-    const double mbTotal = static_cast<double>(total) / (1024.0 * 1024.0);
-    m_transferStats = QStringLiteral("%1% • %2 / %3 МБ")
-                          .arg(m_transferProgress)
-                          .arg(mbSent, 0, 'f', 2)
-                          .arg(mbTotal, 0, 'f', 2);
+
+    const qint64 elapsedMs = m_transferTimer.isValid() ? m_transferTimer.elapsed() : 0;
+    const qint64 dtMs = elapsedMs - m_lastSpeedMs;
+    if (dtMs >= 150 && transferred >= m_lastSpeedBytes) {
+        const double instMBs = (static_cast<double>(transferred - m_lastSpeedBytes) / (1024.0 * 1024.0))
+                               / (static_cast<double>(dtMs) / 1000.0);
+        m_smoothedSpeedMBs = (m_smoothedSpeedMBs <= 0.01)
+            ? instMBs
+            : (m_smoothedSpeedMBs * 0.65 + instMBs * 0.35);
+        m_lastSpeedBytes = transferred;
+        m_lastSpeedMs = elapsedMs;
+    }
+
+    QString stats = QStringLiteral("%1% • %2 / %3")
+                        .arg(m_transferProgress)
+                        .arg(formatSize(transferred), formatSize(total));
+    if (m_smoothedSpeedMBs >= 0.05) {
+        stats += QStringLiteral(" • %1 МБ/с").arg(m_smoothedSpeedMBs, 0, 'f', 1);
+        if (transferred < total) {
+            const double remMB = static_cast<double>(total - transferred) / (1024.0 * 1024.0);
+            const int etaSec = static_cast<int>(remMB / m_smoothedSpeedMBs + 0.5);
+            if (etaSec >= 60) {
+                stats += QStringLiteral(" • ~%1м %2с").arg(etaSec / 60).arg(etaSec % 60);
+            } else if (etaSec >= 1) {
+                stats += QStringLiteral(" • ~%1с").arg(etaSec);
+            }
+        }
+    }
+
+    m_transferStats = stats;
     emit transferStateChanged();
 }
 
 void AppController::finishTransferUi(const QString &statusText) {
     m_transferProgress = 100;
-    m_transferStats = statusText;
+    QString finalStats = statusText;
+    const qint64 totalMs = m_transferTimer.isValid() ? m_transferTimer.elapsed() : 0;
+    if (totalMs > 0 && m_transferTotalBytes >= 256 * 1024) {
+        const double avgMBs = (static_cast<double>(m_transferTotalBytes) / (1024.0 * 1024.0))
+                              / (static_cast<double>(totalMs) / 1000.0);
+        if (avgMBs >= 0.1) {
+            finalStats += QStringLiteral(" • %1 МБ/с").arg(avgMBs, 0, 'f', 1);
+        }
+    }
+    m_transferStats = finalStats;
     m_transferFinished = true;
     emit transferStateChanged();
 }

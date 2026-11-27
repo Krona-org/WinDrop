@@ -1,13 +1,41 @@
+#include <QEvent>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QStringList>
 
 #include "appcontroller.h"
+
+class AndroidBackKeyFilter : public QObject {
+public:
+    explicit AndroidBackKeyFilter(AppController *controller, QObject *parent = nullptr)
+        : QObject(parent), m_controller(controller) {}
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (m_controller && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+            auto *ke = static_cast<QKeyEvent *>(event);
+            if (ke->key() == Qt::Key_Back) {
+                if (m_controller->androidCanGoBack()) {
+                    if (event->type() == QEvent::KeyRelease) {
+                        m_controller->triggerAndroidBack();
+                    }
+                    ke->accept();
+                    return true;
+                }
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    AppController *m_controller = nullptr;
+};
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -28,6 +56,8 @@ int main(int argc, char *argv[]) {
     }
 
     AppController controller;
+    AndroidBackKeyFilter backFilter(&controller);
+    app.installEventFilter(&backFilter);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);

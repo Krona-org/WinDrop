@@ -1,11 +1,13 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <vector>
@@ -81,6 +83,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString activeChatDeviceId READ activeChatDeviceId NOTIFY activeChatChanged)
     Q_PROPERTY(bool activeChatHasPublicKey READ activeChatHasPublicKey NOTIFY activeChatChanged)
     Q_PROPERTY(QString activeChatSafetyCode READ activeChatSafetyCode NOTIFY activeChatChanged)
+    Q_PROPERTY(int androidKeyboardHeight READ androidKeyboardHeight NOTIFY androidKeyboardHeightChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -191,7 +194,11 @@ public:
     Q_INVOKABLE void sendChatMessage(const QString &text);
     Q_INVOKABLE void sendChatFile(const QUrl &fileUrl);
     Q_INVOKABLE void sendChatFiles(const QList<QUrl> &urls);
+    Q_INVOKABLE void sendChatFolder(const QUrl &folderUrl);
     Q_INVOKABLE void openChatFile(const QString &filePath, const QString &fileName = {});
+    Q_INVOKABLE QVariantList listFolderEntries(const QString &dirPath) const;
+    Q_INVOKABLE QString parentFolderPath(const QString &currentPath, const QString &rootPath) const;
+    Q_INVOKABLE void exportLocalFileToDownloads(const QString &localPath);
     Q_INVOKABLE void addFriend(const QString &name, const QString &ipInput);
     Q_INVOKABLE bool addFriendByInviteCode(const QString &inviteCode);
     Q_INVOKABLE void addFriendFromDevice(const QString &deviceId);
@@ -199,6 +206,15 @@ public:
     Q_INVOKABLE bool createGroupChat(const QString &name, const QStringList &memberChatIds);
     Q_INVOKABLE void verifyActiveChatFriend();
     Q_INVOKABLE void removeFriend(const QString &chatId);
+
+    // Android Back button & keyboard height bridge
+    Q_INVOKABLE void setAndroidCanGoBack(bool can);
+    bool androidCanGoBack() const { return m_androidCanGoBack.load(); }
+    bool triggerAndroidBack();
+    static bool handleNativeAndroidBack();
+
+    int androidKeyboardHeight() const { return m_androidKeyboardHeight; }
+    static void setNativeKeyboardHeight(int heightDp);
 
     // Audit actions
     Q_INVOKABLE void setAuditFilter(const QString &category, const QString &searchText);
@@ -222,6 +238,9 @@ signals:
     void activeChatChanged();
     void switchTabRequested(int index);
     void notificationRequested(const QString &title, const QString &message, bool isError);
+    void folderViewerRequested(const QString &rootPath, const QString &title);
+    void androidBackPressed();
+    void androidKeyboardHeightChanged();
 
 private:
     struct QueuedFileJob {
@@ -232,6 +251,7 @@ private:
         WinDrop::Net::TargetMode mode = WinDrop::Net::TargetMode::Direct;
         QString chatId;
         QString messageId;
+        bool isFolder = false;
     };
 
     static QString formatSize(uint64_t bytes);
@@ -285,12 +305,20 @@ private:
     int m_transferProgress = 0;
     QString m_transferStats;
     bool m_transferFinished = false;
+    QElapsedTimer m_transferTimer;
+    uint64_t m_transferTotalBytes = 0;
+    uint64_t m_lastSpeedBytes = 0;
+    qint64 m_lastSpeedMs = 0;
+    double m_smoothedSpeedMBs = 0.0;
 
     std::mutex m_confirmMutex;
     std::condition_variable m_confirmCv;
     bool m_confirmWaiting = false;
     bool m_confirmResult = false;
     bool m_shuttingDown = false;
+    std::atomic<bool> m_androidCanGoBack{false};
+    std::atomic<qint64> m_lastBackMs{0};
+    int m_androidKeyboardHeight = 0;
 
     bool m_incomingPromptVisible = false;
     QString m_incomingFileName;
