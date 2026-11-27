@@ -43,6 +43,7 @@ signals:
     void fileTransferProgress(const QString &fileName, uint64_t receivedBytes, uint64_t totalBytes);
     void fileTransferCompleted(const QString &fileName, const QString &savedPath, uint64_t totalBytes);
     void fileTransferCompletedFrom(const QString &fileName, const QString &savedPath, uint64_t totalBytes, const QString &sender, const QString &senderIp, const QString &senderDeviceId);
+    void folderTransferCompletedFrom(const QString &folderName, const QString &savedPath, uint64_t totalBytes, uint32_t verifiedFiles, uint32_t corruptedFiles, bool rootHashMatch, const QString &sender, const QString &senderIp, const QString &senderDeviceId);
     void textMessageReceived(const QString &sender, const QString &text, bool isBroadcast);
     void textMessageReceivedFrom(const QString &sender, const QString &senderIp, const QString &senderDeviceId, const QString &text, bool isBroadcast);
     void logMessage(const QString &logText);

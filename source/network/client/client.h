@@ -24,6 +24,14 @@ public:
                        TargetMode mode = TargetMode::Direct,
                        const QString &senderDeviceId = {});
 
+    void sendFolderAsync(const QString &targetIp,
+                         int port,
+                         const QString &folderPath,
+                         const QString &senderName,
+                         const QString &recipientName = {},
+                         TargetMode mode = TargetMode::Direct,
+                         const QString &senderDeviceId = {});
+
     void sendMessageAsync(const QString &targetIp,
                           int port,
                           const QString &sender,
