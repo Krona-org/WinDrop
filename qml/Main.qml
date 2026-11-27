@@ -26,27 +26,29 @@ ApplicationWindow {
     onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
 
     function toggleGroupMember(cid) {
-        var list = win.selectedGroupMembers.slice()
-        var idx = list.indexOf(cid)
-        if (idx >= 0) list.splice(idx, 1)
-        else list.push(cid)
-        win.selectedGroupMembers = list
+        var list = win.selectedGroupMembers.slice();
+        var idx = list.indexOf(cid);
+        if (idx >= 0)
+            list.splice(idx, 1);
+        else
+            list.push(cid);
+        win.selectedGroupMembers = list;
     }
 
     Connections {
         target: appController
 
         function onNotificationRequested(title, message, isError) {
-            notifDialog.titleText = title
-            notifText.text = message
-            notifDialog.open()
+            notifDialog.titleText = title;
+            notifText.text = message;
+            notifDialog.open();
         }
 
         function onIncomingPromptChanged() {
             if (appController.incomingPromptVisible) {
-                incomingDialog.open()
+                incomingDialog.open();
             } else {
-                incomingDialog.close()
+                incomingDialog.close();
             }
         }
     }
@@ -54,29 +56,28 @@ ApplicationWindow {
     component WindowControlBtn: Rectangle {
         property url iconSource
         property bool isClose: false
-        signal clicked()
+        signal clicked
 
-        width: 30
-        height: 24
-        radius: 6
-        color: btnArea.containsMouse
-               ? (isClose ? "#E81123" : Qt.rgba(1, 1, 1, 0.15))
-               : Qt.rgba(1, 1, 1, 0.04)
-        border.width: 1
-        border.color: btnArea.containsMouse
-                      ? (isClose ? "#E81123" : Qt.rgba(1, 1, 1, 0.22))
-                      : Qt.rgba(1, 1, 1, 0.07)
+        width: 26
+        height: 20
+        radius: 5
+        color: btnArea.containsMouse ? (isClose ? "#E81123" : Qt.rgba(1, 1, 1, 0.14)) : "transparent"
+        border.width: btnArea.containsMouse ? 1 : 0
+        border.color: isClose ? "#E81123" : Qt.rgba(1, 1, 1, 0.18)
 
         Behavior on color {
             enabled: appController.animationsEnabled
-            ColorAnimation { duration: 120 }
+            ColorAnimation {
+                duration: 120
+            }
         }
 
         Image {
             anchors.centerIn: parent
-            width: 12; height: 12
+            width: 10
+            height: 10
             source: iconSource
-            sourceSize: Qt.size(24, 24)
+            sourceSize: Qt.size(20, 20)
             fillMode: Image.PreserveAspectFit
             smooth: true
         }
@@ -116,7 +117,7 @@ ApplicationWindow {
 
             Rectangle {
                 anchors.fill: parent
-                color: Qt.rgba(10/255, 14/255, 12/255, 170/255)
+                color: Qt.rgba(10 / 255, 14 / 255, 12 / 255, 170 / 255)
             }
         }
 
@@ -133,34 +134,60 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // 1. ВЕРХНЯЯ ПОЛОСА (Тёплый бронзово-янтарный градиент)
+            // 1. ВЕРХНЯЯ ПОЛОСА (Компактный тонкий заголовок окна)
             Rectangle {
                 id: topBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: 42
+                Layout.preferredHeight: 28
                 topLeftRadius: win.cornerRadius
                 topRightRadius: win.cornerRadius
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0;  color: Qt.rgba(82/255, 42/255, 19/255, 0.90) }
-                    GradientStop { position: 0.35; color: Qt.rgba(46/255, 26/255, 16/255, 0.90) }
-                    GradientStop { position: 0.75; color: Qt.rgba(28/255, 19/255, 15/255, 0.92) }
-                    GradientStop { position: 1.0;  color: Qt.rgba(20/255, 16/255, 14/255, 0.93) }
+                    GradientStop {
+                        position: 0.0
+                        color: Qt.rgba(56 / 255, 31 / 255, 16 / 255, 0.92)
+                    }
+                    GradientStop {
+                        position: 0.35
+                        color: Qt.rgba(34 / 255, 22 / 255, 15 / 255, 0.92)
+                    }
+                    GradientStop {
+                        position: 0.75
+                        color: Qt.rgba(22 / 255, 17 / 255, 14 / 255, 0.94)
+                    }
+                    GradientStop {
+                        position: 1.0
+                        color: Qt.rgba(16 / 255, 14 / 255, 13 / 255, 0.95)
+                    }
                 }
 
                 Rectangle {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                    height: 1; color: Qt.rgba(248/255, 179/255, 104/255, 0.16)
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 1
+                    color: Qt.rgba(248 / 255, 179 / 255, 104 / 255, 0.14)
                 }
 
                 Rectangle {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
                     height: 1
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.rgba(248/255, 179/255, 104/255, 0.42) }
-                        GradientStop { position: 0.5; color: Qt.rgba(245/255, 166/255, 68/255, 0.18) }
-                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.08) }
+                        GradientStop {
+                            position: 0.0
+                            color: Qt.rgba(248 / 255, 179 / 255, 104 / 255, 0.30)
+                        }
+                        GradientStop {
+                            position: 0.5
+                            color: Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.12)
+                        }
+                        GradientStop {
+                            position: 1.0
+                            color: Qt.rgba(1, 1, 1, 0.06)
+                        }
                     }
                 }
 
@@ -168,22 +195,24 @@ ApplicationWindow {
                     anchors.fill: parent
                     onPressed: win.startSystemMove()
                     onDoubleClicked: {
-                        if (win.isMaximized) win.showNormal()
-                        else win.showMaximized()
+                        if (win.isMaximized)
+                            win.showNormal();
+                        else
+                            win.showMaximized();
                     }
                 }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 12
-                    spacing: 9
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 8
+                    spacing: 7
 
                     Image {
-                        Layout.preferredWidth: 22
-                        Layout.preferredHeight: 22
+                        Layout.preferredWidth: 15
+                        Layout.preferredHeight: 15
                         source: "qrc:/resources/icons/windrop_logo.svg"
-                        sourceSize: Qt.size(44, 44)
+                        sourceSize: Qt.size(30, 30)
                         fillMode: Image.PreserveAspectFit
                         smooth: true
                     }
@@ -192,14 +221,16 @@ ApplicationWindow {
                         textFormat: Text.RichText
                         text: "<span style='color:#FFFFFF; font-weight:700;'>Win</span><span style='color:#F8B368; font-weight:700;'>Drop</span>"
                         font.family: Theme.fontFamily
-                        font.pixelSize: 15
+                        font.pixelSize: 12
                         font.letterSpacing: 0.2
                     }
 
-                    Item { Layout.fillWidth: true }
+                    Item {
+                        Layout.fillWidth: true
+                    }
 
                     Row {
-                        spacing: 6
+                        spacing: 4
 
                         WindowControlBtn {
                             iconSource: "qrc:/resources/icons/minimize.svg"
@@ -207,12 +238,12 @@ ApplicationWindow {
                         }
 
                         WindowControlBtn {
-                            iconSource: win.isMaximized
-                                        ? "qrc:/resources/icons/restore.svg"
-                                        : "qrc:/resources/icons/maximize.svg"
+                            iconSource: win.isMaximized ? "qrc:/resources/icons/restore.svg" : "qrc:/resources/icons/maximize.svg"
                             onClicked: {
-                                if (win.isMaximized) win.showNormal()
-                                else win.showMaximized()
+                                if (win.isMaximized)
+                                    win.showNormal();
+                                else
+                                    win.showMaximized();
                             }
                         }
 
@@ -241,18 +272,18 @@ ApplicationWindow {
 
                 ChatView {
                     onOpenAddFriendRequested: {
-                        win.addFriendMode = 0
-                        inviteCodeInput.text = ""
-                        friendNameInput.text = ""
-                        friendIpInput.text = "192.168.1."
-                        addFriendDialog.open()
-                        inviteCodeInput.forceActiveFocus()
+                        win.addFriendMode = 0;
+                        inviteCodeInput.text = "";
+                        friendNameInput.text = "";
+                        friendIpInput.text = "192.168.1.";
+                        addFriendDialog.open();
+                        inviteCodeInput.forceActiveFocus();
                     }
                     onOpenCreateGroupRequested: {
-                        groupNameInput.text = ""
-                        win.selectedGroupMembers = []
-                        createGroupDialog.open()
-                        groupNameInput.forceActiveFocus()
+                        groupNameInput.text = "";
+                        win.selectedGroupMembers = [];
+                        createGroupDialog.open();
+                        groupNameInput.forceActiveFocus();
                     }
                     onOpenSafetyCodeRequested: safetyCodeDialog.open()
                     onOpenSettingsRequested: win.currentTab = 1
@@ -262,9 +293,9 @@ ApplicationWindow {
                 SettingsView {
                     onBackToChatRequested: win.currentTab = 0
                     onEditAliasRequested: {
-                        aliasInput.text = appController.deviceAlias
-                        aliasDialog.open()
-                        aliasInput.forceActiveFocus()
+                        aliasInput.text = appController.deviceAlias;
+                        aliasDialog.open();
+                        aliasInput.forceActiveFocus();
                     }
                     onAboutRequested: aboutDialog.open()
                     onAuditRequested: auditDialog.open()
@@ -280,8 +311,11 @@ ApplicationWindow {
                 bottomRightRadius: win.cornerRadius
 
                 Rectangle {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                    height: 1; color: Theme.glassBorderSubtle
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    height: 1
+                    color: Theme.glassBorderSubtle
                 }
 
                 RowLayout {
@@ -294,26 +328,22 @@ ApplicationWindow {
                         Layout.preferredWidth: 7
                         Layout.preferredHeight: 7
                         radius: 4
-                        color: !appController.isAuthenticated
-                               ? Theme.accentOrange
-                               : (appController.serverRunning ? Theme.accentMint : "#E85D4A")
+                        color: !appController.isAuthenticated ? Theme.accentOrange : (appController.serverRunning ? Theme.accentMint : "#E85D4A")
                     }
 
                     Text {
-                        text: !appController.isAuthenticated
-                              ? "Хранилище заблокировано • Локальная криптозащита"
-                              : (appController.serverRunning
-                                 ? ("Онлайн • " + appController.localIp + ":" + appController.serverPort + " • " + appController.myDeviceId)
-                                 : "Сервер остановлен")
+                        text: !appController.isAuthenticated ? "Хранилище заблокировано • Локальная криптозащита" : (appController.serverRunning ? ("Онлайн • " + appController.localIp + ":" + appController.serverPort + " • " + appController.myDeviceId) : "Сервер остановлен")
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textSecondary
                     }
 
-                    Item { Layout.fillWidth: true }
+                    Item {
+                        Layout.fillWidth: true
+                    }
 
                     Text {
-                        text: "v1.5"
+                        text: "v2.0"
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textMuted
@@ -340,11 +370,11 @@ ApplicationWindow {
             id: dropArea
             anchors.fill: parent
             enabled: appController.isAuthenticated
-            onDropped: function(drop) {
+            onDropped: function (drop) {
                 if (drop.hasUrls) {
-                    win.currentTab = 0
-                    appController.sendChatFiles(drop.urls)
-                    drop.acceptProposedAction()
+                    win.currentTab = 0;
+                    appController.sendChatFiles(drop.urls);
+                    drop.acceptProposedAction();
                 }
             }
         }
@@ -352,32 +382,47 @@ ApplicationWindow {
         // Зоны ресайза по краям
         MouseArea {
             visible: !win.isMaximized
-            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
-            width: 6; cursorShape: Qt.SizeHorCursor
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 6
+            cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.LeftEdge)
         }
         MouseArea {
             visible: !win.isMaximized
-            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
-            width: 6; cursorShape: Qt.SizeHorCursor
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 6
+            cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.RightEdge)
         }
         MouseArea {
             visible: !win.isMaximized
-            anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
-            height: 6; cursorShape: Qt.SizeVerCursor
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 6
+            cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.TopEdge)
         }
         MouseArea {
             visible: !win.isMaximized
-            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-            height: 6; cursorShape: Qt.SizeVerCursor
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 6
+            cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.BottomEdge)
         }
         MouseArea {
             visible: !win.isMaximized
-            anchors.right: parent.right; anchors.bottom: parent.bottom
-            width: 12; height: 12; cursorShape: Qt.SizeFDiagCursor
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            width: 12
+            height: 12
+            cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.RightEdge | Qt.BottomEdge)
         }
     }
@@ -447,19 +492,19 @@ ApplicationWindow {
                     width: parent ? parent.width : 300
                     height: isSelectable ? 40 : 0
                     radius: 10
-                    color: isPicked
-                           ? Qt.rgba(245/255, 166/255, 68/255, 0.22)
-                           : (gmArea.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
+                    color: isPicked ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.22) : (gmArea.containsMouse ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
                     border.width: 1
                     border.color: isPicked ? Theme.glassBorderHover : "transparent"
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
                         spacing: 10
 
                         Rectangle {
-                            Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
                             radius: 5
                             color: isPicked ? Theme.accentOrange : "transparent"
                             border.width: 1.5
@@ -468,7 +513,8 @@ ApplicationWindow {
                             Image {
                                 visible: isPicked
                                 anchors.centerIn: parent
-                                width: 12; height: 12
+                                width: 12
+                                height: 12
                                 source: "qrc:/resources/icons/check.svg"
                                 sourceSize: Qt.size(24, 24)
                                 fillMode: Image.PreserveAspectFit
@@ -513,9 +559,9 @@ ApplicationWindow {
         secondaryText: "Отмена"
         onAccepted: {
             if (win.addFriendMode === 0) {
-                appController.addFriendByInviteCode(inviteCodeInput.text)
+                appController.addFriendByInviteCode(inviteCodeInput.text);
             } else {
-                appController.addFriend(friendNameInput.text, friendIpInput.text)
+                appController.addFriend(friendNameInput.text, friendIpInput.text);
             }
         }
 
@@ -524,7 +570,9 @@ ApplicationWindow {
             implicitHeight: 34
             model: ["Код-приглашение", "Локальная сеть / IP"]
             currentIndex: win.addFriendMode
-            onIndexSelected: function(idx) { win.addFriendMode = idx }
+            onIndexSelected: function (idx) {
+                win.addFriendMode = idx;
+            }
         }
 
         ColumnLayout {
@@ -536,19 +584,19 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
                 radius: 12
-                color: copyInviteArea.containsMouse
-                       ? Qt.rgba(245/255, 166/255, 68/255, 0.16)
-                       : Qt.rgba(1, 1, 1, 0.05)
+                color: copyInviteArea.containsMouse ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : Qt.rgba(1, 1, 1, 0.05)
                 border.width: 1
                 border.color: copyInviteArea.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12; anchors.rightMargin: 12
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
                     spacing: 10
 
                     Image {
-                        Layout.preferredWidth: 16; Layout.preferredHeight: 16
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 16
                         source: "qrc:/resources/icons/key.svg"
                         sourceSize: Qt.size(32, 32)
                         fillMode: Image.PreserveAspectFit
@@ -573,7 +621,8 @@ ApplicationWindow {
                     }
 
                     Image {
-                        Layout.preferredWidth: 15; Layout.preferredHeight: 15
+                        Layout.preferredWidth: 15
+                        Layout.preferredHeight: 15
                         source: "qrc:/resources/icons/copy.svg"
                         sourceSize: Qt.size(30, 30)
                         fillMode: Image.PreserveAspectFit
@@ -643,7 +692,7 @@ ApplicationWindow {
                             width: chipRow.implicitWidth + 18
                             height: 28
                             radius: 14
-                            color: chipArea.containsMouse ? Qt.rgba(245/255, 166/255, 68/255, 0.24) : Qt.rgba(1, 1, 1, 0.07)
+                            color: chipArea.containsMouse ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.24) : Qt.rgba(1, 1, 1, 0.07)
                             border.width: 1
                             border.color: chipArea.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
 
@@ -654,7 +703,8 @@ ApplicationWindow {
                                 Image {
                                     visible: model.signatureVerified
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 12; height: 12
+                                    width: 12
+                                    height: 12
                                     source: "qrc:/resources/icons/shield_check.svg"
                                     sourceSize: Qt.size(24, 24)
                                     fillMode: Image.PreserveAspectFit
@@ -673,8 +723,8 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    appController.addFriendFromDevice(model.deviceId)
-                                    addFriendDialog.close()
+                                    appController.addFriendFromDevice(model.deviceId);
+                                    addFriendDialog.close();
                                 }
                             }
                         }
@@ -682,25 +732,56 @@ ApplicationWindow {
                 }
             }
 
-            Text { text: "Имя друга"; font.family: Theme.fontFamily; font.pixelSize: 12; color: Theme.textSecondary }
+            Text {
+                text: "Имя друга"
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                color: Theme.textSecondary
+            }
 
             TextField {
                 id: friendNameInput
-                Layout.fillWidth: true; height: 38
-                color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: 13
-                placeholderText: "Например: Алексей"; placeholderTextColor: Theme.textMuted
-                background: Rectangle { radius: 10; color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.glassBorder }
+                Layout.fillWidth: true
+                height: 38
+                color: Theme.textBright
+                font.family: Theme.fontFamily
+                font.pixelSize: 13
+                placeholderText: "Например: Алексей"
+                placeholderTextColor: Theme.textMuted
+                background: Rectangle {
+                    radius: 10
+                    color: Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1
+                    border.color: Theme.glassBorder
+                }
             }
 
-            Text { text: "IP-адрес и порт"; font.family: Theme.fontFamily; font.pixelSize: 12; color: Theme.textSecondary }
+            Text {
+                text: "IP-адрес и порт"
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                color: Theme.textSecondary
+            }
 
             TextField {
                 id: friendIpInput
-                Layout.fillWidth: true; height: 38
-                color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: 13
-                placeholderText: "192.168.1.115:8000"; placeholderTextColor: Theme.textMuted
-                onAccepted: { appController.addFriend(friendNameInput.text, friendIpInput.text); addFriendDialog.close() }
-                background: Rectangle { radius: 10; color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.glassBorder }
+                Layout.fillWidth: true
+                height: 38
+                color: Theme.textBright
+                font.family: Theme.fontFamily
+                font.pixelSize: 13
+                placeholderText: "192.168.1.115:8000"
+                placeholderTextColor: Theme.textMuted
+                onAccepted: {
+                    appController.addFriend(friendNameInput.text, friendIpInput.text);
+                    addFriendDialog.close();
+                }
+                background: Rectangle {
+                    radius: 10
+                    color: Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1
+                    border.color: Theme.glassBorder
+                }
             }
         }
     }
@@ -712,31 +793,46 @@ ApplicationWindow {
         primaryText: appController.activeChatVerified ? "Готово" : "Подтвердить ключ"
         secondaryText: "Закрыть"
         showSecondary: !appController.activeChatVerified
-        onAccepted: { if (!appController.activeChatVerified) appController.verifyActiveChatFriend() }
+        onAccepted: {
+            if (!appController.activeChatVerified)
+                appController.verifyActiveChatFriend();
+        }
 
         Text {
             text: "Сверьте этот 6-значный код с «" + appController.activeChatTitle + "». Если числа совпадают, ключ подлинный."
-            font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            font.family: Theme.fontFamily
+            font.pixelSize: 13
+            color: Theme.textLight
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
 
         Rectangle {
-            Layout.fillWidth: true; Layout.preferredHeight: 68; radius: 14
+            Layout.fillWidth: true
+            Layout.preferredHeight: 68
+            radius: 14
             color: Qt.rgba(1, 1, 1, 0.05)
             border.width: 1
-            border.color: appController.activeChatVerified ? Qt.rgba(116/255, 212/255, 192/255, 0.45) : Theme.glassBorderHover
+            border.color: appController.activeChatVerified ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.45) : Theme.glassBorderHover
 
             ColumnLayout {
-                anchors.centerIn: parent; spacing: 2
+                anchors.centerIn: parent
+                spacing: 2
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: appController.activeChatSafetyCode
-                    font.family: Theme.fontFamily; font.pixelSize: 26; font.weight: Font.Bold; font.letterSpacing: 3
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 26
+                    font.weight: Font.Bold
+                    font.letterSpacing: 3
                     color: appController.activeChatVerified ? Theme.accentMint : Theme.accentGold
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: "Device ID: " + appController.activeChatDeviceId
-                    font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    color: Theme.textSecondary
                 }
             }
         }
@@ -752,10 +848,21 @@ ApplicationWindow {
 
         TextField {
             id: aliasInput
-            Layout.fillWidth: true; height: 40
-            color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: 14
-            onAccepted: { appController.deviceAlias = aliasInput.text; aliasDialog.close() }
-            background: Rectangle { radius: 10; color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.glassBorder }
+            Layout.fillWidth: true
+            height: 40
+            color: Theme.textBright
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            onAccepted: {
+                appController.deviceAlias = aliasInput.text;
+                aliasDialog.close();
+            }
+            background: Rectangle {
+                radius: 10
+                color: Qt.rgba(1, 1, 1, 0.06)
+                border.width: 1
+                border.color: Theme.glassBorder
+            }
         }
     }
 
@@ -771,17 +878,41 @@ ApplicationWindow {
 
         Text {
             text: "Пользователь «" + appController.incomingSender + "» хочет отправить вам файл:"
-            font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            color: Theme.textLight
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
 
         Rectangle {
-            Layout.fillWidth: true; implicitHeight: incFileCol.implicitHeight + 20; radius: 12
-            color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.glassBorder
+            Layout.fillWidth: true
+            implicitHeight: incFileCol.implicitHeight + 20
+            radius: 12
+            color: Qt.rgba(1, 1, 1, 0.06)
+            border.width: 1
+            border.color: Theme.glassBorder
 
             ColumnLayout {
-                id: incFileCol; anchors.fill: parent; anchors.margins: 10; spacing: 4
-                Text { text: appController.incomingFileName; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.textBright; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                Text { text: "Размер: " + appController.incomingFileSize; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.accentGold }
+                id: incFileCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 4
+                Text {
+                    text: appController.incomingFileName
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    color: Theme.textBright
+                    elide: Text.ElideMiddle
+                    Layout.fillWidth: true
+                }
+                Text {
+                    text: "Размер: " + appController.incomingFileSize
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 13
+                    color: Theme.accentGold
+                }
             }
         }
     }
@@ -793,7 +924,14 @@ ApplicationWindow {
         primaryText: "Понятно"
         showSecondary: false
 
-        Text { id: notifText; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Text {
+            id: notifText
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            color: Theme.textLight
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
     }
 
     // 7. О программе
@@ -805,7 +943,11 @@ ApplicationWindow {
 
         Text {
             text: "WinDrop v1.5 (Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с группами, передачей файлов, Ed25519-идентификацией, ChaCha20-хранилищем и аудитом."
-            font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            font.family: Theme.fontFamily
+            font.pixelSize: 14
+            color: Theme.textLight
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
     }
 

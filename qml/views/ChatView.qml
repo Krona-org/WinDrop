@@ -7,17 +7,23 @@ import WinDrop
 Item {
     id: root
 
-    signal openAddFriendRequested()
-    signal openCreateGroupRequested()
-    signal openSafetyCodeRequested()
-    signal openSettingsRequested()
-    signal openAuditRequested()
+    signal openAddFriendRequested
+    signal openCreateGroupRequested
+    signal openSafetyCodeRequested
+    signal openSettingsRequested
+    signal openAuditRequested
 
     FileDialog {
         id: chatFileDialog
-        title: "Отправить файл в чат"
-        fileMode: FileDialog.OpenFile
-        onAccepted: appController.sendChatFile(selectedFile)
+        title: "Отправить файлы в чат"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: appController.sendChatFiles(selectedFiles)
+    }
+
+    FolderDialog {
+        id: chatFolderDialog
+        title: "Отправить каталог (папку) с проверкой SHA-256"
+        onAccepted: appController.sendChatFolder(selectedFolder)
     }
 
     RowLayout {
@@ -28,7 +34,7 @@ Item {
         Rectangle {
             Layout.preferredWidth: 282
             Layout.fillHeight: true
-            color: Qt.rgba(12/255, 16/255, 14/255, 0.72)
+            color: Qt.rgba(12 / 255, 16 / 255, 14 / 255, 0.72)
 
             Rectangle {
                 anchors.top: parent.top
@@ -149,17 +155,15 @@ Item {
                             width: chatListView.width
                             height: 54
                             radius: 11
-                            color: selected
-                                   ? Qt.rgba(245/255, 166/255, 68/255, 0.14)
-                                   : (chatMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
+                            color: selected ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.14) : (chatMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
                             border.width: 1
-                            border.color: selected
-                                          ? Qt.rgba(245/255, 166/255, 68/255, 0.32)
-                                          : "transparent"
+                            border.color: selected ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.32) : "transparent"
 
                             Behavior on color {
                                 enabled: appController.animationsEnabled
-                                ColorAnimation { duration: 120 }
+                                ColorAnimation {
+                                    duration: 120
+                                }
                             }
 
                             Rectangle {
@@ -187,13 +191,9 @@ Item {
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: 18
-                                        color: (model.isBroadcast || model.isGroup)
-                                               ? Qt.rgba(245/255, 166/255, 68/255, 0.16)
-                                               : Qt.rgba(1, 1, 1, 0.06)
+                                        color: (model.isBroadcast || model.isGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : Qt.rgba(1, 1, 1, 0.06)
                                         border.width: 1
-                                        border.color: (model.isBroadcast || model.isGroup)
-                                                      ? Qt.rgba(245/255, 166/255, 68/255, 0.40)
-                                                      : Theme.glassBorderSubtle
+                                        border.color: (model.isBroadcast || model.isGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.40) : Theme.glassBorderSubtle
 
                                         Image {
                                             visible: model.isBroadcast || model.isGroup
@@ -316,11 +316,14 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 62
-                    color: Qt.rgba(10/255, 14/255, 12/255, 0.72)
+                    color: Qt.rgba(10 / 255, 14 / 255, 12 / 255, 0.72)
 
                     Rectangle {
-                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                        height: 1; color: Theme.glassBorderSubtle
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        height: 1
+                        color: Theme.glassBorderSubtle
                     }
 
                     RowLayout {
@@ -401,11 +404,14 @@ Item {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 54
-                color: Qt.rgba(12/255, 16/255, 14/255, 0.48)
+                color: Qt.rgba(12 / 255, 16 / 255, 14 / 255, 0.48)
 
                 Rectangle {
-                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                    height: 1; color: Theme.glassBorderSubtle
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: Theme.glassBorderSubtle
                 }
 
                 RowLayout {
@@ -418,13 +424,9 @@ Item {
                         Layout.preferredWidth: 34
                         Layout.preferredHeight: 34
                         radius: 17
-                        color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
-                               ? Qt.rgba(245/255, 166/255, 68/255, 0.16)
-                               : Qt.rgba(1, 1, 1, 0.06)
+                        color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : Qt.rgba(1, 1, 1, 0.06)
                         border.width: 1
-                        border.color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
-                                      ? Qt.rgba(245/255, 166/255, 68/255, 0.40)
-                                      : Theme.glassBorderSubtle
+                        border.color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.40) : Theme.glassBorderSubtle
 
                         Image {
                             visible: appController.activeChatIsBroadcast || appController.activeChatIsGroup
@@ -473,9 +475,7 @@ Item {
                             }
 
                             Text {
-                                text: (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
-                                      ? appController.activeChatSubtitle
-                                      : ((appController.activeChatOnline ? "в сети" : "не в сети") + " • " + appController.activeChatSubtitle)
+                                text: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? appController.activeChatSubtitle : ((appController.activeChatOnline ? "в сети" : "не в сети") + " • " + appController.activeChatSubtitle)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 11
                                 color: Theme.textSecondary
@@ -490,9 +490,9 @@ Item {
                         implicitWidth: addFrRow.implicitWidth + 20
                         implicitHeight: 30
                         radius: 15
-                        color: addFrArea.containsMouse ? Qt.rgba(245/255, 166/255, 68/255, 0.22) : Qt.rgba(245/255, 166/255, 68/255, 0.12)
+                        color: addFrArea.containsMouse ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.22) : Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.12)
                         border.width: 1
-                        border.color: Qt.rgba(245/255, 166/255, 68/255, 0.45)
+                        border.color: Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.45)
 
                         RowLayout {
                             id: addFrRow
@@ -531,12 +531,8 @@ Item {
                         implicitWidth: 32
                         implicitHeight: 32
                         iconSize: 15
-                        iconSource: appController.activeChatVerified
-                                    ? "qrc:/resources/icons/shield_check.svg"
-                                    : "qrc:/resources/icons/shield.svg"
-                        tooltipText: appController.activeChatVerified
-                                     ? "Ключ подтверждён • Код безопасности"
-                                     : "Проверить 6-значный код безопасности (TOFU)"
+                        iconSource: appController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
+                        tooltipText: appController.activeChatVerified ? "Ключ подтверждён • Код безопасности" : "Проверить 6-значный код безопасности (TOFU)"
                         onClicked: root.openSafetyCodeRequested()
                     }
 
@@ -544,10 +540,17 @@ Item {
                         implicitWidth: 32
                         implicitHeight: 32
                         iconSize: 15
+                        iconSource: "qrc:/resources/icons/folder.svg"
+                        tooltipText: appController.activeChatIsGroup ? "Отправить папку (каталог) всей группе" : "Отправить папку (каталог) с проверкой SHA-256"
+                        onClicked: chatFolderDialog.open()
+                    }
+
+                    IconActionButton {
+                        implicitWidth: 32
+                        implicitHeight: 32
+                        iconSize: 15
                         iconSource: "qrc:/resources/icons/paperclip.svg"
-                        tooltipText: appController.activeChatIsGroup
-                                     ? "Отправить файл всей группе"
-                                     : "Отправить файл"
+                        tooltipText: appController.activeChatIsGroup ? "Отправить файлы всей группе" : "Отправить файлы"
                         onClicked: chatFileDialog.open()
                     }
 
@@ -586,9 +589,9 @@ Item {
                         Layout.preferredWidth: 48
                         Layout.preferredHeight: 48
                         radius: 24
-                        color: Qt.rgba(245/255, 166/255, 68/255, 0.09)
+                        color: Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.09)
                         border.width: 1
-                        border.color: Qt.rgba(245/255, 166/255, 68/255, 0.28)
+                        border.color: Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.28)
 
                         Image {
                             anchors.centerIn: parent
@@ -603,11 +606,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: appController.activeChatIsBroadcast
-                              ? "Общий чат локальной сети"
-                              : (appController.activeChatIsGroup
-                                 ? ("Группа «" + appController.activeChatTitle + "»")
-                                 : ("Диалог с " + appController.activeChatTitle))
+                        text: appController.activeChatIsBroadcast ? "Общий чат локальной сети" : (appController.activeChatIsGroup ? ("Группа «" + appController.activeChatTitle + "»") : ("Диалог с " + appController.activeChatTitle))
                         font.family: Theme.fontFamily
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
@@ -617,7 +616,7 @@ Item {
                     Text {
                         Layout.alignment: Qt.AlignHCenter
                         horizontalAlignment: Text.AlignHCenter
-                        text: "Перетащите сюда файл или напишите сообщение.\nЕсли собеседник не в сети — сообщение доставится автоматически при его появлении."
+                        text: "Перетащите сюда файл или целую папку, либо напишите сообщение.\nКаталоги передаются потоково с проверкой SHA-256 каждого файла."
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
                         color: Theme.textSecondary
@@ -647,7 +646,7 @@ Item {
                             width: dateLabel.implicitWidth + 22
                             height: 22
                             radius: 11
-                            color: Qt.rgba(14/255, 19/255, 16/255, 0.72)
+                            color: Qt.rgba(14 / 255, 19 / 255, 16 / 255, 0.72)
                             border.width: 1
                             border.color: Theme.glassBorderSubtle
 
@@ -664,9 +663,9 @@ Item {
                     }
 
                     onCountChanged: {
-                        Qt.callLater(function() {
-                            messagesListView.positionViewAtEnd()
-                        })
+                        Qt.callLater(function () {
+                            messagesListView.positionViewAtEnd();
+                        });
                     }
 
                     delegate: Item {
@@ -677,10 +676,7 @@ Item {
                         readonly property real maxBubbleWidth: Math.min(420, messagesListView.width * 0.70)
                         readonly property bool showSenderHeader: !model.isOutgoing && (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
                         readonly property real metaReserve: model.isOutgoing ? 58 : 38
-                        readonly property bool isCompactSingleLine: !model.isFile
-                                                                    && !showSenderHeader
-                                                                    && model.content.indexOf("\n") === -1
-                                                                    && (textMeasure.advanceWidth + metaReserve + 26) <= maxBubbleWidth
+                        readonly property bool isCompactSingleLine: !model.isFile && !showSenderHeader && model.content.indexOf("\n") === -1 && (textMeasure.advanceWidth + metaReserve + 26) <= maxBubbleWidth
 
                         TextMetrics {
                             id: textMeasure
@@ -699,33 +695,23 @@ Item {
                             bottomLeftRadius: model.isOutgoing ? 15 : 4
                             bottomRightRadius: model.isOutgoing ? 4 : 15
 
-                            width: msgRow.isCompactSingleLine
-                                   ? (inlineRow.implicitWidth + 24)
-                                   : Math.min(msgRow.maxBubbleWidth, Math.max(96, stackedCol.implicitWidth + 24))
-                            height: msgRow.isCompactSingleLine
-                                    ? (inlineRow.implicitHeight + 14)
-                                    : (stackedCol.implicitHeight + 14)
+                            width: msgRow.isCompactSingleLine ? (inlineRow.implicitWidth + 24) : Math.min(msgRow.maxBubbleWidth, Math.max(96, stackedCol.implicitWidth + 24))
+                            height: msgRow.isCompactSingleLine ? (inlineRow.implicitHeight + 14) : (stackedCol.implicitHeight + 14)
 
                             gradient: Gradient {
                                 orientation: Gradient.Vertical
                                 GradientStop {
                                     position: 0.0
-                                    color: model.isOutgoing
-                                           ? Qt.rgba(235/255, 134/255, 56/255, 0.30)
-                                           : Qt.rgba(25/255, 34/255, 29/255, 0.86)
+                                    color: model.isOutgoing ? Qt.rgba(235 / 255, 134 / 255, 56 / 255, 0.30) : Qt.rgba(25 / 255, 34 / 255, 29 / 255, 0.86)
                                 }
                                 GradientStop {
                                     position: 1.0
-                                    color: model.isOutgoing
-                                           ? Qt.rgba(176/255, 78/255, 28/255, 0.36)
-                                           : Qt.rgba(17/255, 23/255, 20/255, 0.90)
+                                    color: model.isOutgoing ? Qt.rgba(176 / 255, 78 / 255, 28 / 255, 0.36) : Qt.rgba(17 / 255, 23 / 255, 20 / 255, 0.90)
                                 }
                             }
 
                             border.width: 1
-                            border.color: model.isOutgoing
-                                          ? Qt.rgba(248/255, 179/255, 104/255, 0.36)
-                                          : Qt.rgba(1, 1, 1, 0.09)
+                            border.color: model.isOutgoing ? Qt.rgba(248 / 255, 179 / 255, 104 / 255, 0.36) : Qt.rgba(1, 1, 1, 0.09)
 
                             MouseArea {
                                 visible: model.isFile && model.filePath.length > 0
@@ -739,8 +725,10 @@ Item {
                                 id: inlineRow
                                 visible: msgRow.isCompactSingleLine
                                 anchors.fill: parent
-                                anchors.leftMargin: 12; anchors.rightMargin: 10
-                                anchors.topMargin: 7; anchors.bottomMargin: 7
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 10
+                                anchors.topMargin: 7
+                                anchors.bottomMargin: 7
                                 spacing: 8
 
                                 Text {
@@ -763,7 +751,8 @@ Item {
 
                                     Image {
                                         visible: model.isOutgoing && model.isDelivered
-                                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         source: "qrc:/resources/icons/check_double.svg"
                                         sourceSize: Qt.size(24, 24)
                                         fillMode: Image.PreserveAspectFit
@@ -771,7 +760,8 @@ Item {
 
                                     Image {
                                         visible: model.isOutgoing && !model.isDelivered
-                                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         source: "qrc:/resources/icons/history.svg"
                                         sourceSize: Qt.size(24, 24)
                                         fillMode: Image.PreserveAspectFit
@@ -785,8 +775,10 @@ Item {
                                 id: stackedCol
                                 visible: !msgRow.isCompactSingleLine
                                 anchors.fill: parent
-                                anchors.leftMargin: 12; anchors.rightMargin: 11
-                                anchors.topMargin: 7; anchors.bottomMargin: 7
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 11
+                                anchors.topMargin: 7
+                                anchors.bottomMargin: 7
                                 spacing: 4
 
                                 Text {
@@ -803,13 +795,15 @@ Item {
                                     spacing: 9
 
                                     Rectangle {
-                                        Layout.preferredWidth: 32; Layout.preferredHeight: 32
+                                        Layout.preferredWidth: 32
+                                        Layout.preferredHeight: 32
                                         radius: 9
                                         color: Qt.rgba(1, 1, 1, 0.08)
 
                                         Image {
                                             anchors.centerIn: parent
-                                            width: 16; height: 16
+                                            width: 16
+                                            height: 16
                                             source: "qrc:/resources/icons/file.svg"
                                             sourceSize: Qt.size(32, 32)
                                             fillMode: Image.PreserveAspectFit
@@ -860,7 +854,8 @@ Item {
 
                                     Image {
                                         visible: model.isOutgoing && model.isDelivered
-                                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         source: "qrc:/resources/icons/check_double.svg"
                                         sourceSize: Qt.size(24, 24)
                                         fillMode: Image.PreserveAspectFit
@@ -868,7 +863,8 @@ Item {
 
                                     Image {
                                         visible: model.isOutgoing && !model.isDelivered
-                                        Layout.preferredWidth: 12; Layout.preferredHeight: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         source: "qrc:/resources/icons/history.svg"
                                         sourceSize: Qt.size(24, 24)
                                         fillMode: Image.PreserveAspectFit
@@ -893,7 +889,7 @@ Item {
                     anchors.topMargin: 6
                     anchors.bottomMargin: 12
                     radius: 21
-                    color: Qt.rgba(16/255, 22/255, 19/255, 0.88)
+                    color: Qt.rgba(16 / 255, 22 / 255, 19 / 255, 0.88)
                     border.width: 1
                     border.color: messageInput.activeFocus ? Theme.glassBorderHover : Theme.glassBorder
 
@@ -911,7 +907,8 @@ Item {
 
                             Image {
                                 anchors.centerIn: parent
-                                width: 16; height: 16
+                                width: 16
+                                height: 16
                                 source: "qrc:/resources/icons/paperclip.svg"
                                 sourceSize: Qt.size(32, 32)
                                 fillMode: Image.PreserveAspectFit
@@ -928,6 +925,32 @@ Item {
                             }
                         }
 
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: 16
+                            color: attachDirArea.containsMouse ? Qt.rgba(1, 1, 1, 0.09) : "transparent"
+
+                            Image {
+                                anchors.centerIn: parent
+                                width: 16
+                                height: 16
+                                source: "qrc:/resources/icons/folder.svg"
+                                sourceSize: Qt.size(32, 32)
+                                fillMode: Image.PreserveAspectFit
+                                opacity: 0.85
+                                smooth: true
+                            }
+
+                            MouseArea {
+                                id: attachDirArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: chatFolderDialog.open()
+                            }
+                        }
+
                         TextInput {
                             id: messageInput
                             Layout.fillWidth: true
@@ -940,18 +963,14 @@ Item {
 
                             Keys.onReturnPressed: {
                                 if (text.trim().length > 0) {
-                                    appController.sendChatMessage(text)
-                                    text = ""
+                                    appController.sendChatMessage(text);
+                                    text = "";
                                 }
                             }
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: appController.activeChatIsBroadcast
-                                      ? "Сообщение в общий чат..."
-                                      : (appController.activeChatIsGroup
-                                         ? ("Написать в группу «" + appController.activeChatTitle + "»...")
-                                         : ("Написать " + appController.activeChatTitle + "..."))
+                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат..." : (appController.activeChatIsGroup ? ("Написать в группу «" + appController.activeChatTitle + "»...") : ("Написать " + appController.activeChatTitle + "..."))
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 color: Theme.textMuted
@@ -967,13 +986,20 @@ Item {
                             opacity: hasText ? 1.0 : 0.40
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: sendBtnArea.containsMouse ? "#FFB75E" : Theme.accentOrange }
-                                GradientStop { position: 1.0; color: sendBtnArea.containsMouse ? "#ED7B38" : Theme.accentCopper }
+                                GradientStop {
+                                    position: 0.0
+                                    color: sendBtnArea.containsMouse ? "#FFB75E" : Theme.accentOrange
+                                }
+                                GradientStop {
+                                    position: 1.0
+                                    color: sendBtnArea.containsMouse ? "#ED7B38" : Theme.accentCopper
+                                }
                             }
 
                             Image {
                                 anchors.centerIn: parent
-                                width: 15; height: 15
+                                width: 15
+                                height: 15
                                 source: "qrc:/resources/icons/arrow_up.svg"
                                 sourceSize: Qt.size(30, 30)
                                 fillMode: Image.PreserveAspectFit
@@ -987,8 +1013,8 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
                                     if (messageInput.text.trim().length > 0) {
-                                        appController.sendChatMessage(messageInput.text)
-                                        messageInput.text = ""
+                                        appController.sendChatMessage(messageInput.text);
+                                        messageInput.text = "";
                                     }
                                 }
                             }

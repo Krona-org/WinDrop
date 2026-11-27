@@ -17,9 +17,16 @@ Item {
 
     FileDialog {
         id: mobileChatFileDialog
-        title: "Отправить файл в чат"
-        fileMode: FileDialog.OpenFile
-        onAccepted: appController.sendChatFile(selectedFile)
+        title: "Отправить файлы в чат"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: ["Все файлы (*)"]
+        onAccepted: appController.sendChatFiles(selectedFiles)
+    }
+
+    FolderDialog {
+        id: mobileChatFolderDialog
+        title: "Отправить каталог (папку) в чат"
+        onAccepted: appController.sendChatFolder(selectedFolder)
     }
 
     // ==================== ЭКРАН 1: СПИСОК ЧАТОВ + ПРОФИЛЬ И НАСТРОЙКИ ВНИЗУ ====================
@@ -38,14 +45,28 @@ Item {
                 Layout.fillWidth: true
                 spacing: 8
 
+                Image {
+                    Layout.preferredWidth: 22; Layout.preferredHeight: 22
+                    source: "qrc:/resources/icons/windrop_logo.svg"
+                    sourceSize: Qt.size(44, 44)
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                }
+
                 Text {
                     text: "Чаты"
                     font.family: Theme.fontFamily
-                    font.pixelSize: 18
+                    font.pixelSize: 20
                     font.weight: Font.Bold
                     color: Theme.textBright
-                    Layout.fillWidth: true
                 }
+
+                Rectangle {
+                    Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 4
+                    color: appController.serverRunning ? Theme.accentMint : "#E85D4A"
+                }
+
+                Item { Layout.fillWidth: true }
 
                 IconActionButton {
                     implicitWidth: 36; implicitHeight: 36; iconSize: 17
@@ -297,7 +318,10 @@ Item {
                 IconActionButton {
                     implicitWidth: 36; implicitHeight: 36; iconSize: 18
                     iconSource: "qrc:/resources/icons/arrow_left.svg"
-                    onClicked: root.inConversation = false
+                    onClicked: {
+                        Qt.inputMethod.hide()
+                        root.inConversation = false
+                    }
                 }
 
                 ColumnLayout {
@@ -334,12 +358,6 @@ Item {
                     iconSource: appController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
                     onClicked: root.openSafetyCodeRequested()
                 }
-
-                IconActionButton {
-                    implicitWidth: 34; implicitHeight: 34; iconSize: 16
-                    iconSource: "qrc:/resources/icons/paperclip.svg"
-                    onClicked: mobileChatFileDialog.open()
-                }
             }
         }
 
@@ -357,6 +375,7 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
 
             onCountChanged: Qt.callLater(function() { mobileMsgList.positionViewAtEnd() })
+            onHeightChanged: Qt.callLater(function() { mobileMsgList.positionViewAtEnd() })
 
             delegate: Item {
                 id: mRow
@@ -441,29 +460,108 @@ Item {
             }
         }
 
+        // Нижняя строка ввода (всегда над клавиатурой): скрепка вложений слева + поле текста + кнопка отправки
         Rectangle {
-            Layout.fillWidth: true; Layout.preferredHeight: 58
-            color: Qt.rgba(12/255, 16/255, 14/255, 0.78)
+            Layout.fillWidth: true; Layout.preferredHeight: 60
+            color: Qt.rgba(12/255, 16/255, 14/255, 0.90)
 
             Rectangle {
-                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 7; anchors.bottomMargin: 7
-                radius: 22; color: Qt.rgba(22/255, 30/255, 26/255, 0.90)
-                border.width: 1; border.color: mMsgInput.activeFocus ? Theme.glassBorderHover : Theme.glassBorder
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                height: 1; color: Theme.glassBorderSubtle
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 7; anchors.bottomMargin: 7
+                radius: 23
+                color: Qt.rgba(22/255, 30/255, 26/255, 0.94)
+                border.width: 1
+                border.color: mMsgInput.activeFocus ? Theme.glassBorderHover : Theme.glassBorder
 
                 RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 5; spacing: 8
+                    anchors.fill: parent
+                    anchors.leftMargin: 6; anchors.rightMargin: 5
+                    spacing: 6
+
+                    // Кнопка вложений (скрепка) прямо в строке набора текста
+                    Rectangle {
+                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
+                        color: attachArea.pressed ? Qt.rgba(245/255, 166/255, 68/255, 0.20) : "transparent"
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 18; height: 18
+                            source: "qrc:/resources/icons/paperclip.svg"
+                            sourceSize: Qt.size(36, 36)
+                            fillMode: Image.PreserveAspectFit
+                            opacity: attachArea.pressed ? 1.0 : 0.80
+                            smooth: true
+                        }
+
+                        MouseArea {
+                            id: attachArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Qt.inputMethod.hide()
+                                mobileChatFileDialog.open()
+                            }
+                        }
+                    }
+
+                    // Кнопка отправки целой папки (каталога)
+                    Rectangle {
+                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
+                        color: attachDirMobArea.pressed ? Qt.rgba(245/255, 166/255, 68/255, 0.20) : "transparent"
+
+                        Image {
+                            anchors.centerIn: parent
+                            width: 18; height: 18
+                            source: "qrc:/resources/icons/folder.svg"
+                            sourceSize: Qt.size(36, 36)
+                            fillMode: Image.PreserveAspectFit
+                            opacity: attachDirMobArea.pressed ? 1.0 : 0.80
+                            smooth: true
+                        }
+
+                        MouseArea {
+                            id: attachDirMobArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                Qt.inputMethod.hide()
+                                mobileChatFolderDialog.open()
+                            }
+                        }
+                    }
 
                     TextInput {
-                        id: mMsgInput; Layout.fillWidth: true
-                        color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: 14; clip: true
+                        id: mMsgInput
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.textBright
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 15
+                        clip: true
+                        onActiveFocusChanged: {
+                            if (activeFocus) Qt.inputMethod.show()
+                        }
                         Keys.onReturnPressed: {
                             if (text.trim().length > 0) { appController.sendChatMessage(text); text = "" }
                         }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: "Сообщение..."; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textMuted; visible: !mMsgInput.text }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Сообщение..."
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 15
+                            color: Theme.textMuted
+                            visible: !mMsgInput.text
+                        }
                     }
 
                     Rectangle {
-                        Layout.preferredWidth: 34; Layout.preferredHeight: 34; radius: 17
+                        Layout.preferredWidth: 36; Layout.preferredHeight: 36; radius: 18
                         opacity: mMsgInput.text.trim().length > 0 ? 1.0 : 0.42
                         gradient: Gradient {
                             orientation: Gradient.Horizontal

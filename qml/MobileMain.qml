@@ -15,10 +15,50 @@ ApplicationWindow {
     property int currentTab: 0
     property int addFriendMode: 0
     property var selectedGroupMembers: []
+    property string viewerRootPath: ""
+    property string viewerCurrentPath: ""
+    property string viewerTitle: ""
+    property var viewerEntries: []
+
+    function openFolderViewer(rootPath, title) {
+        win.viewerRootPath = rootPath
+        win.viewerCurrentPath = rootPath
+        win.viewerTitle = title
+        win.viewerEntries = appController.listFolderEntries(rootPath)
+        folderViewerDialog.open()
+    }
+
+    function navigateFolderViewer(dirPath) {
+        win.viewerCurrentPath = dirPath
+        win.viewerEntries = appController.listFolderEntries(dirPath)
+    }
 
     onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
 
+    readonly property bool canGoBack: folderViewerDialog.opened
+                                      || auditDialog.opened
+                                      || createGroupDialog.opened
+                                      || addFriendDialog.opened
+                                      || safetyCodeDialog.opened
+                                      || aliasDialog.opened
+                                      || notifDialog.opened
+                                      || aboutDialog.opened
+                                      || incomingDialog.opened
+                                      || (!appController.isAuthenticated && authView.canGoBack)
+                                      || (appController.isAuthenticated && (win.currentTab !== 0 || mobileChatView.inConversation))
+
+    onCanGoBackChanged: appController.setAndroidCanGoBack(canGoBack)
+    Component.onCompleted: appController.setAndroidCanGoBack(canGoBack)
+
     function handleAndroidBack() {
+        if (folderViewerDialog.opened) {
+            if (win.viewerCurrentPath !== win.viewerRootPath) {
+                win.navigateFolderViewer(appController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
+            } else {
+                folderViewerDialog.close()
+            }
+            return true
+        }
         if (auditDialog.opened)       { auditDialog.close(); return true }
         if (createGroupDialog.opened) { createGroupDialog.close(); return true }
         if (addFriendDialog.opened)   { addFriendDialog.close(); return true }
@@ -27,8 +67,15 @@ ApplicationWindow {
         if (notifDialog.opened)       { notifDialog.close(); return true }
         if (aboutDialog.opened)       { aboutDialog.close(); return true }
         if (incomingDialog.opened)    { return true }
+        if (!appController.isAuthenticated && authView.canGoBack) {
+            return authView.goBack()
+        }
         if (win.currentTab !== 0)     { win.currentTab = 0; return true }
-        if (mobileChatView.inConversation) { mobileChatView.inConversation = false; return true }
+        if (mobileChatView.inConversation) {
+            Qt.inputMethod.hide()
+            mobileChatView.inConversation = false
+            return true
+        }
         return false
     }
 
@@ -36,11 +83,6 @@ ApplicationWindow {
         if (handleAndroidBack()) {
             close.accepted = false
         }
-    }
-
-    Shortcut {
-        sequences: [StandardKey.Back, "Back"]
-        onActivated: win.handleAndroidBack()
     }
 
     function toggleGroupMember(cid) {
@@ -53,6 +95,14 @@ ApplicationWindow {
 
     Connections {
         target: appController
+
+        function onAndroidBackPressed() {
+            win.handleAndroidBack()
+        }
+
+        function onFolderViewerRequested(rootPath, title) {
+            win.openFolderViewer(rootPath, title)
+        }
 
         function onNotificationRequested(title, message, isError) {
             notifDialog.titleText = title
@@ -78,88 +128,24 @@ ApplicationWindow {
         color: Qt.rgba(10/255, 14/255, 12/255, 175/255)
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    // Весь экран без верхней плашки: нижний отступ автоматически равен высоте открытой клавиатуры
+    Item {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: appController.androidKeyboardHeight
 
-        // 1. ВЕРХНЯЯ ПАНЕЛЬ (Тёплый бронзово-янтарный градиент)
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 52
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0;  color: Qt.rgba(82/255, 42/255, 19/255, 0.92) }
-                GradientStop { position: 0.45; color: Qt.rgba(46/255, 26/255, 16/255, 0.92) }
-                GradientStop { position: 1.0;  color: Qt.rgba(20/255, 16/255, 14/255, 0.94) }
-            }
-
-            Rectangle {
-                anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                height: 1; color: Qt.rgba(248/255, 179/255, 104/255, 0.28)
-            }
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16; anchors.rightMargin: 14
-                spacing: 9
-
-                Image {
-                    Layout.preferredWidth: 24; Layout.preferredHeight: 24
-                    source: "qrc:/resources/icons/windrop_logo.svg"
-                    sourceSize: Qt.size(48, 48)
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                }
-
-                Text {
-                    textFormat: Text.RichText
-                    text: "<span style='color:#FFFFFF; font-weight:700;'>Win</span><span style='color:#F8B368; font-weight:700;'>Drop</span>"
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 17
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {
-                    visible: appController.isAuthenticated
-                    Layout.preferredWidth: ipRow.implicitWidth + 16
-                    Layout.preferredHeight: 26
-                    radius: 13
-                    color: Qt.rgba(1, 1, 1, 0.07)
-                    border.width: 1
-                    border.color: Theme.glassBorderSubtle
-
-                    RowLayout {
-                        id: ipRow
-                        anchors.centerIn: parent
-                        spacing: 5
-
-                        Rectangle {
-                            Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3
-                            color: appController.serverRunning ? Theme.accentMint : "#E85D4A"
-                        }
-
-                        Text {
-                            text: appController.localIp
-                            font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textLight
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. ВХОД ИЛИ МЕССЕНДЖЕР / НАСТРОЙКИ
         AuthView {
+            id: authView
+            anchors.fill: parent
             visible: !appController.isAuthenticated
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             windowMinimized: false
         }
 
         StackLayout {
+            anchors.fill: parent
             visible: appController.isAuthenticated
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             currentIndex: win.currentTab
 
             MobileChatView {
@@ -317,7 +303,140 @@ ApplicationWindow {
 
     GlassDialog {
         id: aboutDialog; titleText: "О WinDrop"; primaryText: "Закрыть"; showSecondary: false
-        Text { text: "WinDrop v1.5 (Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с группами, передачей файлов и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Text { text: "WinDrop v2.0 (Release • build 6 • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с мультипрофилем, группами, потоковой передачей каталогов (SHA-256), FileProvider и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+    }
+
+    // Встроенный проводник принятого каталога (Android / Mobile)
+    GlassDialog {
+        id: folderViewerDialog
+        titleText: win.viewerTitle.length > 0 ? win.viewerTitle : "Каталог"
+        primaryText: "Закрыть"
+        showSecondary: false
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Rectangle {
+                visible: win.viewerCurrentPath !== win.viewerRootPath
+                Layout.preferredWidth: 32; Layout.preferredHeight: 32; radius: 16
+                color: Qt.rgba(1, 1, 1, 0.08)
+                border.width: 1; border.color: Theme.glassBorderSubtle
+                Image {
+                    anchors.centerIn: parent; width: 15; height: 15
+                    source: "qrc:/resources/icons/arrow_left.svg"
+                    sourceSize: Qt.size(30, 30); fillMode: Image.PreserveAspectFit
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: win.navigateFolderViewer(appController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                text: win.viewerCurrentPath === win.viewerRootPath
+                      ? ("Файлы (" + win.viewerEntries.length + ")")
+                      : win.viewerCurrentPath.substring(win.viewerRootPath.length)
+                font.family: Theme.fontFamily; font.pixelSize: 12; color: Theme.accentGold
+                elide: Text.ElideLeft
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(340, Math.max(140, win.height * 0.44))
+            radius: 12
+            color: Qt.rgba(1, 1, 1, 0.04)
+            border.width: 1; border.color: Theme.glassBorderSubtle
+            clip: true
+
+            Text {
+                visible: win.viewerEntries.length === 0
+                anchors.centerIn: parent
+                text: "Папка пуста"
+                font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textMuted
+            }
+
+            ListView {
+                id: fvList
+                anchors.fill: parent
+                anchors.margins: 6
+                spacing: 4
+                model: win.viewerEntries
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                    required property var modelData
+                    width: fvList.width
+                    height: 48
+                    radius: 10
+                    color: fvRowArea.pressed ? Qt.rgba(245/255, 166/255, 68/255, 0.16) : Qt.rgba(1, 1, 1, 0.03)
+
+                    MouseArea {
+                        id: fvRowArea
+                        anchors.fill: parent
+                        onClicked: {
+                            if (modelData.isDir) {
+                                win.navigateFolderViewer(modelData.path)
+                            } else {
+                                appController.openChatFile(modelData.path, modelData.name)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10; anchors.rightMargin: 8
+                        spacing: 10
+
+                        Image {
+                            Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                            source: modelData.isDir ? "qrc:/resources/icons/folder.svg" : "qrc:/resources/icons/file.svg"
+                            sourceSize: Qt.size(36, 36)
+                            fillMode: Image.PreserveAspectFit
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 1
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.Medium
+                                color: Theme.textBright; elide: Text.ElideRight
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.sizeText
+                                font.family: Theme.fontFamily; font.pixelSize: 11
+                                color: Theme.textMuted; elide: Text.ElideRight
+                            }
+                        }
+
+                        // Кнопка «Сохранить в Загрузки» для отдельного файла из каталога
+                        Rectangle {
+                            visible: !modelData.isDir
+                            Layout.preferredWidth: 74; Layout.preferredHeight: 28; radius: 8
+                            color: saveDlArea.pressed ? Qt.rgba(245/255, 166/255, 68/255, 0.25) : Qt.rgba(245/255, 166/255, 68/255, 0.12)
+                            border.width: 1; border.color: Qt.rgba(245/255, 166/255, 68/255, 0.35)
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Загрузки"
+                                font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.DemiBold
+                                color: Theme.accentGold
+                            }
+
+                            MouseArea {
+                                id: saveDlArea
+                                anchors.fill: parent
+                                onClicked: appController.exportLocalFileToDownloads(modelData.path)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     AuditLogDialog {
