@@ -12,6 +12,128 @@ Item {
     signal openSafetyCodeRequested
     signal openSettingsRequested
     signal openAuditRequested
+    signal openImagePreviewRequested(string filePath, string fileName)
+
+    property string replyAuthor: ""
+    property string replySnippet: ""
+    readonly property bool hasReply: replyAuthor.length > 0 && replySnippet.length > 0
+    readonly property string _chatWatch: appController.activeChatId
+    on_ChatWatchChanged: clearReply()
+
+    function hasReplyHeader(txt) {
+        return txt && txt.indexOf("↩ ") === 0 && txt.indexOf("\n") > 0;
+    }
+
+    function replyHeaderText(txt) {
+        var idx = txt.indexOf("\n");
+        return idx > 2 ? txt.substring(2, idx) : "";
+    }
+
+    function replyBodyText(txt) {
+        var idx = txt.indexOf("\n");
+        return idx >= 0 ? txt.substring(idx + 1) : txt;
+    }
+
+    function hasHttpLink(txt) {
+        return txt && /https?:\/\/[^\s<>"']+/.test(txt);
+    }
+
+    function linkifyHtml(txt) {
+        if (!txt)
+            return "";
+        var escaped = txt.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        var linked = escaped.replace(/(https?:\/\/[^\s<>"']+)/g, "<a href='$1' style='color:#F8B368; text-decoration:underline;'>$1</a>");
+        return linked.replace(/\n/g, "<br/>");
+    }
+
+    function startReply(author, content) {
+        var clean = hasReplyHeader(content) ? replyBodyText(content) : content;
+        clean = clean.replace(/\r?\n/g, " ").trim();
+        if (clean.length > 90)
+            clean = clean.substring(0, 87) + "...";
+        root.replyAuthor = author && author.length > 0 ? author : "Собеседник";
+        root.replySnippet = clean;
+        messageInput.forceActiveFocus();
+    }
+
+    function clearReply() {
+        root.replyAuthor = "";
+        root.replySnippet = "";
+    }
+
+    function sendCurrentMessage() {
+        if (messageInput.text.trim().length === 0)
+            return;
+        if (root.hasReply) {
+            appController.sendChatMessageWithReply(messageInput.text, root.replyAuthor, root.replySnippet);
+            root.clearReply();
+        } else {
+            appController.sendChatMessage(messageInput.text);
+        }
+        messageInput.text = "";
+    }
+
+    Menu {
+        id: msgContextMenu
+        property string targetContent: ""
+        property string targetSender: ""
+        property bool targetIsFile: false
+        property string targetFilePath: ""
+        property bool targetIsOutgoing: false
+
+        background: Rectangle {
+            implicitWidth: 200
+            radius: 11
+            color: Qt.rgba(18 / 255, 24 / 255, 21 / 255, 0.97)
+            border.width: 1
+            border.color: Theme.glassBorder
+        }
+
+        delegate: MenuItem {
+            id: ctxItem
+            implicitHeight: visible ? 34 : 0
+            contentItem: Text {
+                text: ctxItem.text
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                color: ctxItem.highlighted ? Theme.accentGold : Theme.textBright
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: 6
+            }
+            background: Rectangle {
+                radius: 7
+                color: ctxItem.highlighted ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : "transparent"
+            }
+        }
+
+        MenuItem {
+            text: "↩ Ответить"
+            onTriggered: root.startReply(msgContextMenu.targetIsOutgoing ? appController.deviceAlias : msgContextMenu.targetSender, msgContextMenu.targetContent)
+        }
+
+        MenuItem {
+            text: "Копировать текст"
+            onTriggered: appController.copyTextToClipboard(msgContextMenu.targetContent)
+        }
+
+        MenuItem {
+            visible: msgContextMenu.targetIsFile && msgContextMenu.targetFilePath.length > 0
+            text: "Открыть файл"
+            onTriggered: appController.openChatFile(msgContextMenu.targetFilePath, msgContextMenu.targetContent)
+        }
+
+        MenuSeparator {
+            contentItem: Rectangle {
+                implicitHeight: 1
+                color: Theme.glassBorderSubtle
+            }
+        }
+
+        MenuItem {
+            text: "Очистить историю чата"
+            onTriggered: appController.clearActiveChatHistory()
+        }
+    }
 
     FileDialog {
         id: chatFileDialog
@@ -147,7 +269,8 @@ Item {
                         clip: true
                         spacing: 3
                         model: appController.chatModel
-                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: WinDropScrollBar {}
+                        SmoothScrollHelper {}
 
                         delegate: Rectangle {
                             readonly property bool selected: appController.activeChatId === model.chatId
@@ -633,7 +756,10 @@ Item {
                     clip: true
                     spacing: 5
                     model: appController.messageModel
-                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: WinDropScrollBar {}
+                    SmoothScrollHelper {
+                        id: msgScrollHelper
+                    }
 
                     header: Item {
                         width: messagesListView.width
@@ -663,6 +789,7 @@ Item {
                     }
 
                     onCountChanged: {
+                        msgScrollHelper.stop();
                         Qt.callLater(function () {
                             messagesListView.positionViewAtEnd();
                         });
@@ -675,8 +802,12 @@ Item {
 
                         readonly property real maxBubbleWidth: Math.min(420, messagesListView.width * 0.70)
                         readonly property bool showSenderHeader: !model.isOutgoing && (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
+                        readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && appController.isImagePath(model.filePath, model.content)
+                        readonly property bool hasReplyQuote: !model.isFile && root.hasReplyHeader(model.content)
+                        readonly property string displayBody: hasReplyQuote ? root.replyBodyText(model.content) : model.content
+                        readonly property bool hasLink: !model.isFile && root.hasHttpLink(displayBody)
                         readonly property real metaReserve: model.isOutgoing ? 58 : 38
-                        readonly property bool isCompactSingleLine: !model.isFile && !showSenderHeader && model.content.indexOf("\n") === -1 && (textMeasure.advanceWidth + metaReserve + 26) <= maxBubbleWidth
+                        readonly property bool isCompactSingleLine: !model.isFile && !hasReplyQuote && !hasLink && !showSenderHeader && model.content.indexOf("\n") === -1 && (textMeasure.advanceWidth + metaReserve + 26) <= maxBubbleWidth
 
                         TextMetrics {
                             id: textMeasure
@@ -713,11 +844,32 @@ Item {
                             border.width: 1
                             border.color: model.isOutgoing ? Qt.rgba(248 / 255, 179 / 255, 104 / 255, 0.36) : Qt.rgba(1, 1, 1, 0.09)
 
+                            // ПКМ — контекстное меню на любом сообщении
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: {
+                                    msgContextMenu.targetContent = model.content;
+                                    msgContextMenu.targetSender = model.senderName;
+                                    msgContextMenu.targetIsFile = model.isFile;
+                                    msgContextMenu.targetFilePath = model.filePath;
+                                    msgContextMenu.targetIsOutgoing = model.isOutgoing;
+                                    msgContextMenu.popup();
+                                }
+                            }
+
+                            // ЛКМ — открыть файл или полноэкранный просмотр изображения
                             MouseArea {
                                 visible: model.isFile && model.filePath.length > 0
                                 anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: appController.openChatFile(model.filePath, model.content)
+                                onClicked: {
+                                    if (msgRow.isImageFile)
+                                        root.openImagePreviewRequested(model.filePath, model.content);
+                                    else
+                                        appController.openChatFile(model.filePath, model.content);
+                                }
                             }
 
                             // Компактная одна строка
@@ -770,7 +922,7 @@ Item {
                                 }
                             }
 
-                            // Многострочный / файл
+                            // Многострочный / файл / изображение / ответ
                             ColumnLayout {
                                 id: stackedCol
                                 visible: !msgRow.isCompactSingleLine
@@ -779,7 +931,7 @@ Item {
                                 anchors.rightMargin: 11
                                 anchors.topMargin: 7
                                 anchors.bottomMargin: 7
-                                spacing: 4
+                                spacing: 5
 
                                 Text {
                                     visible: msgRow.showSenderHeader
@@ -790,8 +942,44 @@ Item {
                                     color: Theme.accentGold
                                 }
 
+                                // Встроенное превью изображения
+                                ColumnLayout {
+                                    visible: msgRow.isImageFile
+                                    spacing: 5
+
+                                    Rectangle {
+                                        Layout.preferredWidth: Math.min(260, msgRow.maxBubbleWidth - 24)
+                                        Layout.preferredHeight: previewImg.status === Image.Ready && previewImg.implicitWidth > 0 ? Math.max(96, Math.min(220, Layout.preferredWidth * (previewImg.implicitHeight / previewImg.implicitWidth))) : 156
+                                        radius: 10
+                                        clip: true
+                                        color: Qt.rgba(0, 0, 0, 0.28)
+                                        border.width: 1
+                                        border.color: Qt.rgba(1, 1, 1, 0.08)
+
+                                        Image {
+                                            id: previewImg
+                                            anchors.fill: parent
+                                            source: msgRow.isImageFile ? appController.imagePreviewUrl(model.filePath) : ""
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            smooth: true
+                                            sourceSize.width: 520
+                                        }
+                                    }
+
+                                    Text {
+                                        text: model.content + (model.extraInfo.length > 0 ? (" • " + model.extraInfo) : "")
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: Theme.accentGold
+                                        elide: Text.ElideMiddle
+                                        Layout.maximumWidth: Math.min(260, msgRow.maxBubbleWidth - 24)
+                                    }
+                                }
+
+                                // Обычный файл / папка
                                 RowLayout {
-                                    visible: model.isFile
+                                    visible: model.isFile && !msgRow.isImageFile
                                     spacing: 9
 
                                     Rectangle {
@@ -830,15 +1018,61 @@ Item {
                                     }
                                 }
 
+                                // Цитата ответа (Reply)
+                                Rectangle {
+                                    visible: msgRow.hasReplyQuote
+                                    Layout.fillWidth: true
+                                    Layout.maximumWidth: msgRow.maxBubbleWidth - 24
+                                    implicitWidth: replyQuoteTxt.implicitWidth + 16
+                                    implicitHeight: replyQuoteTxt.implicitHeight + 10
+                                    radius: 7
+                                    color: Qt.rgba(0, 0, 0, 0.24)
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        width: 3
+                                        radius: 2
+                                        color: Theme.accentOrange
+                                    }
+
+                                    Text {
+                                        id: replyQuoteTxt
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.leftMargin: 9
+                                        anchors.rightMargin: 7
+                                        text: msgRow.hasReplyQuote ? root.replyHeaderText(model.content) : ""
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        color: Theme.accentGold
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                // Текст сообщения (с кликабельными ссылками)
                                 Text {
                                     visible: !model.isFile
-                                    text: model.content
+                                    textFormat: msgRow.hasLink ? Text.StyledText : Text.PlainText
+                                    text: msgRow.hasLink ? root.linkifyHtml(msgRow.displayBody) : msgRow.displayBody
+                                    linkColor: Theme.accentGold
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
                                     lineHeight: 1.25
                                     color: Theme.textBright
                                     wrapMode: Text.Wrap
                                     Layout.maximumWidth: msgRow.maxBubbleWidth - 24
+                                    onLinkActivated: function(link) {
+                                        appController.openExternalLink(link);
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        acceptedButtons: Qt.NoButton
+                                        cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    }
                                 }
 
                                 RowLayout {
@@ -873,6 +1107,68 @@ Item {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Плашка ответа (Reply) над полем ввода
+            Rectangle {
+                visible: root.hasReply
+                Layout.fillWidth: true
+                Layout.leftMargin: 18
+                Layout.rightMargin: 18
+                Layout.topMargin: 4
+                Layout.preferredHeight: 38
+                radius: 10
+                color: Qt.rgba(18 / 255, 25 / 255, 21 / 255, 0.90)
+                border.width: 1
+                border.color: Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.32)
+
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 5
+                    width: 3
+                    radius: 2
+                    color: Theme.accentOrange
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 8
+                    spacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            text: "Ответ для " + root.replyAuthor
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            color: Theme.accentGold
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: root.replySnippet
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    IconActionButton {
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        iconSize: 11
+                        iconSource: "qrc:/resources/icons/close.svg"
+                        tooltipText: "Отменить ответ"
+                        onClicked: root.clearReply()
                     }
                 }
             }
@@ -951,6 +1247,37 @@ Item {
                             }
                         }
 
+                        // Быстрая отправка буфера обмена (текст / ссылка / скриншот) в 1 клик
+                        Rectangle {
+                            Layout.preferredWidth: 32
+                            Layout.preferredHeight: 32
+                            radius: 16
+                            color: clipSendArea.containsMouse ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : "transparent"
+
+                            Image {
+                                anchors.centerIn: parent
+                                width: 16
+                                height: 16
+                                source: "qrc:/resources/icons/paste.svg"
+                                sourceSize: Qt.size(32, 32)
+                                fillMode: Image.PreserveAspectFit
+                                opacity: 0.88
+                                smooth: true
+                            }
+
+                            MouseArea {
+                                id: clipSendArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appController.sendClipboardNow()
+                            }
+
+                            ToolTip.visible: clipSendArea.containsMouse
+                            ToolTip.delay: 350
+                            ToolTip.text: "Отправить текст или картинку из буфера обмена"
+                        }
+
                         TextInput {
                             id: messageInput
                             Layout.fillWidth: true
@@ -961,16 +1288,19 @@ Item {
                             font.pixelSize: 13
                             clip: true
 
-                            Keys.onReturnPressed: {
-                                if (text.trim().length > 0) {
-                                    appController.sendChatMessage(text);
-                                    text = "";
+                            Keys.onPressed: function(event) {
+                                if (event.matches(StandardKey.Paste)) {
+                                    if (appController.pasteImageFromClipboard()) {
+                                        event.accepted = true;
+                                    }
                                 }
                             }
 
+                            Keys.onReturnPressed: root.sendCurrentMessage()
+
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат..." : (appController.activeChatIsGroup ? ("Написать в группу «" + appController.activeChatTitle + "»...") : ("Написать " + appController.activeChatTitle + "..."))
+                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат (Ctrl+V для скриншота)..." : (appController.activeChatIsGroup ? ("Написать в группу «" + appController.activeChatTitle + "»...") : ("Написать " + appController.activeChatTitle + " (Ctrl+V — скриншот)..."))
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 color: Theme.textMuted
@@ -1011,12 +1341,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (messageInput.text.trim().length > 0) {
-                                        appController.sendChatMessage(messageInput.text);
-                                        messageInput.text = "";
-                                    }
-                                }
+                                onClicked: root.sendCurrentMessage()
                             }
                         }
                     }

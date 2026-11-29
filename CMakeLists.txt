@@ -28,6 +28,9 @@ file(GLOB_RECURSE APP_SOURCES CONFIGURE_DEPENDS
 )
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg Network)
+if(WIN32)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets)
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 qt_policy(SET QTP0004 NEW)
 
@@ -54,6 +57,8 @@ qt_add_qml_module(WinDrop
         qml/components/DropOverlay.qml
         qml/components/GlassDialog.qml
         qml/components/AuditLogDialog.qml
+        qml/components/SmoothScrollHelper.qml
+        qml/components/WinDropScrollBar.qml
         qml/views/AuthView.qml
         qml/views/ReceiveView.qml
         qml/views/SendView.qml
@@ -95,6 +100,7 @@ if(NOT MSVC)
 endif()
 
 if(WIN32)
+    target_link_libraries(WinDrop PRIVATE Qt6::Widgets)
     set_target_properties(WinDrop PROPERTIES
         WIN32_EXECUTABLE TRUE
     )

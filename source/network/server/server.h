@@ -5,6 +5,8 @@
 #include <QTcpServer>
 #include <atomic>
 #include <functional>
+#include <mutex>
+#include <set>
 
 #include "protocol.h"
 
@@ -44,6 +46,9 @@ signals:
     void fileTransferCompleted(const QString &fileName, const QString &savedPath, uint64_t totalBytes);
     void fileTransferCompletedFrom(const QString &fileName, const QString &savedPath, uint64_t totalBytes, const QString &sender, const QString &senderIp, const QString &senderDeviceId);
     void folderTransferCompletedFrom(const QString &folderName, const QString &savedPath, uint64_t totalBytes, uint32_t verifiedFiles, uint32_t corruptedFiles, bool rootHashMatch, const QString &sender, const QString &senderIp, const QString &senderDeviceId);
+    void transferSessionStarted(uint64_t transferId, const QString &fileName, uint64_t totalBytes, const QString &sender);
+    void transferSessionProgress(uint64_t transferId, const QString &fileName, uint64_t receivedBytes, uint64_t totalBytes);
+    void transferSessionFinished(uint64_t transferId, const QString &statusText, bool success);
     void textMessageReceived(const QString &sender, const QString &text, bool isBroadcast);
     void textMessageReceivedFrom(const QString &sender, const QString &senderIp, const QString &senderDeviceId, const QString &text, bool isBroadcast);
     void logMessage(const QString &logText);
@@ -57,6 +62,9 @@ private:
     QString m_downloadFolder;
     bool m_quickSave = false;
     ConfirmCallback m_confirmCallback = nullptr;
+    std::mutex m_pathMutex;
+    std::set<QString> m_activePartPaths;
+    std::atomic<uint64_t> m_nextTransferId{1};
 
     void handleClientDescriptor(qintptr socketDescriptor);
 };

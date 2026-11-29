@@ -20,8 +20,36 @@ ApplicationWindow {
     property int addFriendMode: 0
     property var selectedGroupMembers: []
 
+    property bool lightboxVisible: false
+    property string lightboxFilePath: ""
+    property string lightboxTitle: ""
+    property url lightboxSource: ""
+
     readonly property bool isMaximized: win.visibility === Window.Maximized
     readonly property int cornerRadius: isMaximized ? 0 : 14
+
+    function openLightbox(filePath, title) {
+        win.lightboxFilePath = filePath;
+        win.lightboxTitle = title;
+        win.lightboxSource = appController.imagePreviewUrl(filePath);
+        win.lightboxVisible = true;
+    }
+
+    function closeLightbox() {
+        win.lightboxVisible = false;
+        win.lightboxSource = "";
+    }
+
+    onClosing: function(close) {
+        close.accepted = false;
+        win.hide();
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: win.lightboxVisible
+        onActivated: win.closeLightbox()
+    }
 
     onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
 
@@ -250,7 +278,7 @@ ApplicationWindow {
                         WindowControlBtn {
                             iconSource: "qrc:/resources/icons/close.svg"
                             isClose: true
-                            onClicked: win.close()
+                            onClicked: win.hide()
                         }
                     }
                 }
@@ -288,6 +316,9 @@ ApplicationWindow {
                     onOpenSafetyCodeRequested: safetyCodeDialog.open()
                     onOpenSettingsRequested: win.currentTab = 1
                     onOpenAuditRequested: auditDialog.open()
+                    onOpenImagePreviewRequested: function(filePath, fileName) {
+                        win.openLightbox(filePath, fileName);
+                    }
                 }
 
                 SettingsView {
@@ -343,7 +374,7 @@ ApplicationWindow {
                     }
 
                     Text {
-                        text: "v2.0"
+                        text: "v2.2"
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textMuted
@@ -375,6 +406,95 @@ ApplicationWindow {
                     win.currentTab = 0;
                     appController.sendChatFiles(drop.urls);
                     drop.acceptProposedAction();
+                }
+            }
+        }
+
+        // Полноэкранный просмотрщик изображений (Lightbox)
+        Rectangle {
+            id: desktopLightbox
+            visible: win.lightboxVisible
+            anchors.fill: parent
+            radius: win.cornerRadius
+            color: Qt.rgba(7 / 255, 10 / 255, 9 / 255, 0.93)
+            z: 100
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: win.closeLightbox()
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 18
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: win.lightboxTitle
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 14
+                        font.weight: Font.DemiBold
+                        color: Theme.textBright
+                        elide: Text.ElideMiddle
+                    }
+
+                    Rectangle {
+                        implicitWidth: lbOpenRow.implicitWidth + 20
+                        implicitHeight: 32
+                        radius: 10
+                        color: lbOpenArea.containsMouse ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.28) : Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16)
+                        border.width: 1
+                        border.color: Theme.glassBorderHover
+
+                        RowLayout {
+                            id: lbOpenRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                text: "Открыть в системе"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                color: Theme.accentGold
+                            }
+                        }
+
+                        MouseArea {
+                            id: lbOpenArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: appController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
+                        }
+                    }
+
+                    IconActionButton {
+                        implicitWidth: 32
+                        implicitHeight: 32
+                        iconSize: 13
+                        iconSource: "qrc:/resources/icons/close.svg"
+                        tooltipText: "Закрыть (Esc)"
+                        onClicked: win.closeLightbox()
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Image {
+                        anchors.fill: parent
+                        source: win.lightboxSource
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        cache: false
+                        smooth: true
+                    }
                 }
             }
         }
@@ -482,7 +602,8 @@ ApplicationWindow {
                 anchors.margins: 6
                 spacing: 4
                 model: appController.chatModel
-                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: WinDropScrollBar {}
+                SmoothScrollHelper {}
 
                 delegate: Rectangle {
                     readonly property bool isSelectable: !model.isBroadcast && !model.isGroup
@@ -942,7 +1063,7 @@ ApplicationWindow {
         showSecondary: false
 
         Text {
-            text: "WinDrop v1.5 (Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с группами, передачей файлов, Ed25519-идентификацией, ChaCha20-хранилищем и аудитом."
+            text: "WinDrop v2.2 (Release • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с превью изображений, вставкой скриншотов (Ctrl+V), докачкой файлов (.wdpart), системным треем, Android Share, потоковой передачей каталогов (SHA-256), Ed25519 и ChaCha20."
             font.family: Theme.fontFamily
             font.pixelSize: 14
             color: Theme.textLight

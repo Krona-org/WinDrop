@@ -213,7 +213,8 @@ Item {
         contentWidth: width
         contentHeight: Math.max(height, mainSurface.height + 36)
         clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: WinDropScrollBar {}
+        SmoothScrollHelper { enablePressDelay: !root.isWide }
 
         // Главный стеклянный контейнер: Split-Card на Desktop, воздушная карточка на Mobile
         Rectangle {

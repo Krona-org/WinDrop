@@ -31,14 +31,20 @@ Item {
         onAccepted: appController.selectLocalFolder(selectedFolder)
     }
 
-    ScrollView {
+    Flickable {
+        id: sendScroll
         anchors.fill: parent
         clip: true
-        contentWidth: availableWidth
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        contentWidth: width
+        contentHeight: sendRootCol.implicitHeight
+        ScrollBar.vertical: WinDropScrollBar {}
+        SmoothScrollHelper {
+            enablePressDelay: root.width < 520
+        }
 
         ColumnLayout {
-            width: parent.width
+            id: sendRootCol
+            width: sendScroll.width
             spacing: 14
 
             Item { Layout.preferredHeight: 10 }

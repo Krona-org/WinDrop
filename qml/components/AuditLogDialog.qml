@@ -238,7 +238,8 @@ Popup {
                     Layout.fillHeight: true
                     clip: true
                     model: appController.auditModel
-                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: WinDropScrollBar {}
+                    SmoothScrollHelper { enablePressDelay: root.isCompact }
 
                     delegate: Rectangle {
                         width: auditList.width

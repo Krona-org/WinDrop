@@ -20,6 +20,24 @@ ApplicationWindow {
     property string viewerTitle: ""
     property var viewerEntries: []
 
+    property bool lightboxVisible: false
+    property string lightboxFilePath: ""
+    property string lightboxTitle: ""
+    property url lightboxSource: ""
+
+    function openLightbox(filePath, title) {
+        Qt.inputMethod.hide()
+        win.lightboxFilePath = filePath
+        win.lightboxTitle = title
+        win.lightboxSource = appController.imagePreviewUrl(filePath)
+        win.lightboxVisible = true
+    }
+
+    function closeLightbox() {
+        win.lightboxVisible = false
+        win.lightboxSource = ""
+    }
+
     function openFolderViewer(rootPath, title) {
         win.viewerRootPath = rootPath
         win.viewerCurrentPath = rootPath
@@ -35,7 +53,8 @@ ApplicationWindow {
 
     onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
 
-    readonly property bool canGoBack: folderViewerDialog.opened
+    readonly property bool canGoBack: win.lightboxVisible
+                                      || folderViewerDialog.opened
                                       || auditDialog.opened
                                       || createGroupDialog.opened
                                       || addFriendDialog.opened
@@ -51,6 +70,10 @@ ApplicationWindow {
     Component.onCompleted: appController.setAndroidCanGoBack(canGoBack)
 
     function handleAndroidBack() {
+        if (win.lightboxVisible) {
+            win.closeLightbox()
+            return true
+        }
         if (folderViewerDialog.opened) {
             if (win.viewerCurrentPath !== win.viewerRootPath) {
                 win.navigateFolderViewer(appController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
@@ -143,38 +166,172 @@ ApplicationWindow {
             windowMinimized: false
         }
 
-        StackLayout {
+        ColumnLayout {
             anchors.fill: parent
             visible: appController.isAuthenticated
-            currentIndex: win.currentTab
+            spacing: 0
 
-            MobileChatView {
-                id: mobileChatView
-                onOpenAddFriendRequested: {
-                    win.addFriendMode = 0
-                    inviteCodeInput.text = ""
-                    friendNameInput.text = ""
-                    friendIpInput.text = "192.168.1."
-                    addFriendDialog.open()
+            // Баннер системного Android «Поделиться → WinDrop»
+            Rectangle {
+                visible: appController.hasPendingShare
+                Layout.fillWidth: true
+                Layout.preferredHeight: 64
+                color: Qt.rgba(52/255, 31/255, 16/255, 0.96)
+
+                Rectangle {
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+                    height: 1; color: Theme.glassBorderHover
                 }
-                onOpenCreateGroupRequested: {
-                    groupNameInput.text = ""
-                    win.selectedGroupMembers = []
-                    createGroupDialog.open()
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 12; anchors.rightMargin: 10
+                    spacing: 8
+
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 2
+                        Text {
+                            text: "Поделиться → " + appController.activeChatTitle
+                            font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.accentGold
+                            elide: Text.ElideRight; Layout.fillWidth: true
+                        }
+                        Text {
+                            text: appController.pendingShareSummary
+                            font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textBright
+                            elide: Text.ElideRight; Layout.fillWidth: true
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: 82; Layout.preferredHeight: 32; radius: 10
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Theme.accentOrange }
+                            GradientStop { position: 1.0; color: Theme.accentCopper }
+                        }
+                        Text {
+                            anchors.centerIn: parent; text: "Отправить"
+                            font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: "#241407"
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                appController.sendPendingShareToActiveChat()
+                                win.currentTab = 0
+                                mobileChatView.inConversation = true
+                            }
+                        }
+                    }
+
+                    IconActionButton {
+                        implicitWidth: 30; implicitHeight: 30; iconSize: 12
+                        iconSource: "qrc:/resources/icons/close.svg"
+                        onClicked: appController.discardPendingShare()
+                    }
                 }
-                onOpenSafetyCodeRequested: safetyCodeDialog.open()
-                onOpenSettingsRequested: win.currentTab = 1
-                onOpenAuditRequested: auditDialog.open()
             }
 
-            SettingsView {
-                onBackToChatRequested: win.currentTab = 0
-                onEditAliasRequested: {
-                    aliasInput.text = appController.deviceAlias
-                    aliasDialog.open()
+            StackLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: win.currentTab
+
+                MobileChatView {
+                    id: mobileChatView
+                    onOpenAddFriendRequested: {
+                        win.addFriendMode = 0
+                        inviteCodeInput.text = ""
+                        friendNameInput.text = ""
+                        friendIpInput.text = "192.168.1."
+                        addFriendDialog.open()
+                    }
+                    onOpenCreateGroupRequested: {
+                        groupNameInput.text = ""
+                        win.selectedGroupMembers = []
+                        createGroupDialog.open()
+                    }
+                    onOpenSafetyCodeRequested: safetyCodeDialog.open()
+                    onOpenSettingsRequested: win.currentTab = 1
+                    onOpenAuditRequested: auditDialog.open()
+                    onOpenImagePreviewRequested: function(filePath, fileName) {
+                        win.openLightbox(filePath, fileName)
+                    }
                 }
-                onAboutRequested: aboutDialog.open()
-                onAuditRequested: auditDialog.open()
+
+                SettingsView {
+                    onBackToChatRequested: win.currentTab = 0
+                    onEditAliasRequested: {
+                        aliasInput.text = appController.deviceAlias
+                        aliasDialog.open()
+                    }
+                    onAboutRequested: aboutDialog.open()
+                    onAuditRequested: auditDialog.open()
+                }
+            }
+        }
+    }
+
+    // Полноэкранный просмотрщик изображений (Lightbox)
+    Rectangle {
+        visible: win.lightboxVisible
+        anchors.fill: parent
+        color: Qt.rgba(6/255, 9/255, 8/255, 0.96)
+        z: 100
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: win.closeLightbox()
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 14
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    Layout.fillWidth: true
+                    text: win.lightboxTitle
+                    font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.textBright
+                    elide: Text.ElideMiddle
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 86; Layout.preferredHeight: 34; radius: 10
+                    color: Qt.rgba(245/255, 166/255, 68/255, 0.18)
+                    border.width: 1; border.color: Theme.glassBorderHover
+                    Text {
+                        anchors.centerIn: parent; text: "Открыть"
+                        font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.accentGold
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: appController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
+                    }
+                }
+
+                IconActionButton {
+                    implicitWidth: 34; implicitHeight: 34; iconSize: 14
+                    iconSource: "qrc:/resources/icons/close.svg"
+                    onClicked: win.closeLightbox()
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                Image {
+                    anchors.fill: parent
+                    source: win.lightboxSource
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                }
             }
         }
     }
@@ -203,7 +360,8 @@ ApplicationWindow {
             ListView {
                 anchors.fill: parent; anchors.margins: 6; spacing: 4
                 model: appController.chatModel
-                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: WinDropScrollBar {}
+                SmoothScrollHelper { enablePressDelay: true }
 
                 delegate: Rectangle {
                     readonly property bool isSelectable: !model.isBroadcast && !model.isGroup
@@ -303,7 +461,7 @@ ApplicationWindow {
 
     GlassDialog {
         id: aboutDialog; titleText: "О WinDrop"; primaryText: "Закрыть"; showSecondary: false
-        Text { text: "WinDrop v2.0 (Release • build 6 • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с мультипрофилем, группами, потоковой передачей каталогов (SHA-256), FileProvider и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Text { text: "WinDrop v2.2.3 (Release • build 11 • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с превью изображений, системным «Поделиться → WinDrop», докачкой файлов (.wdpart), параллельным приёмом, ответами и ссылками, потоковой передачей каталогов (SHA-256) и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     }
 
     // Встроенный проводник принятого каталога (Android / Mobile)
@@ -364,7 +522,8 @@ ApplicationWindow {
                 anchors.margins: 6
                 spacing: 4
                 model: win.viewerEntries
-                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: WinDropScrollBar {}
+                SmoothScrollHelper { enablePressDelay: true }
 
                 delegate: Rectangle {
                     required property var modelData

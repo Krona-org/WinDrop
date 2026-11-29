@@ -9,6 +9,8 @@
 #include <QVariantList>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -84,6 +86,8 @@ class AppController : public QObject {
     Q_PROPERTY(bool activeChatHasPublicKey READ activeChatHasPublicKey NOTIFY activeChatChanged)
     Q_PROPERTY(QString activeChatSafetyCode READ activeChatSafetyCode NOTIFY activeChatChanged)
     Q_PROPERTY(int androidKeyboardHeight READ androidKeyboardHeight NOTIFY androidKeyboardHeightChanged)
+    Q_PROPERTY(bool hasPendingShare READ hasPendingShare NOTIFY pendingShareChanged)
+    Q_PROPERTY(QString pendingShareSummary READ pendingShareSummary NOTIFY pendingShareChanged)
 
 public:
     explicit AppController(QObject *parent = nullptr);
@@ -192,13 +196,29 @@ public:
     Q_INVOKABLE void selectChat(const QString &chatId);
     Q_INVOKABLE void setChatFilter(const QString &filter);
     Q_INVOKABLE void sendChatMessage(const QString &text);
+    Q_INVOKABLE void sendChatMessageWithReply(const QString &text, const QString &replySender, const QString &replySnippet);
     Q_INVOKABLE void sendChatFile(const QUrl &fileUrl);
     Q_INVOKABLE void sendChatFiles(const QList<QUrl> &urls);
     Q_INVOKABLE void sendChatFolder(const QUrl &folderUrl);
     Q_INVOKABLE void openChatFile(const QString &filePath, const QString &fileName = {});
+    Q_INVOKABLE bool isImagePath(const QString &filePath, const QString &fileName = {}) const;
+    Q_INVOKABLE QUrl imagePreviewUrl(const QString &filePath) const;
+    Q_INVOKABLE bool pasteImageFromClipboard();
+    Q_INVOKABLE void sendClipboardNow();
+    Q_INVOKABLE void copyTextToClipboard(const QString &text);
+    Q_INVOKABLE void openExternalLink(const QString &url);
+    Q_INVOKABLE void clearActiveChatHistory();
+    Q_INVOKABLE void requestQuitApp();
     Q_INVOKABLE QVariantList listFolderEntries(const QString &dirPath) const;
     Q_INVOKABLE QString parentFolderPath(const QString &currentPath, const QString &rootPath) const;
     Q_INVOKABLE void exportLocalFileToDownloads(const QString &localPath);
+
+    // Android ACTION_SEND / ACTION_SEND_MULTIPLE share bridge
+    bool hasPendingShare() const { return !m_pendingSharePaths.isEmpty() || !m_pendingShareText.isEmpty(); }
+    QString pendingShareSummary() const;
+    Q_INVOKABLE void sendPendingShareToActiveChat();
+    Q_INVOKABLE void discardPendingShare();
+    static void handleNativeAndroidShare(const QStringList &filePaths, const QString &sharedText);
     Q_INVOKABLE void addFriend(const QString &name, const QString &ipInput);
     Q_INVOKABLE bool addFriendByInviteCode(const QString &inviteCode);
     Q_INVOKABLE void addFriendFromDevice(const QString &deviceId);
@@ -238,9 +258,12 @@ signals:
     void activeChatChanged();
     void switchTabRequested(int index);
     void notificationRequested(const QString &title, const QString &message, bool isError);
+    void trayNotificationRequested(const QString &title, const QString &message);
+    void quitRequested();
     void folderViewerRequested(const QString &rootPath, const QString &title);
     void androidBackPressed();
     void androidKeyboardHeightChanged();
+    void pendingShareChanged();
 
 private:
     struct QueuedFileJob {
@@ -252,6 +275,29 @@ private:
         QString chatId;
         QString messageId;
         bool isFolder = false;
+        QString bundleName;
+        QStringList bundlePaths;
+    };
+
+    struct ActiveTransferSession {
+        QString key;
+        QString title;
+        QString fileName;
+        QString sizeStr;
+        uint64_t transferred = 0;
+        uint64_t total = 0;
+        uint64_t lastSpeedBytes = 0;
+        qint64 lastSpeedMs = 0;
+        double smoothedSpeedMBs = 0.0;
+        QElapsedTimer timer;
+    };
+
+    struct PendingConfirm {
+        QString fileName;
+        QString sizeStr;
+        QString sender;
+        bool decided = false;
+        bool accepted = false;
     };
 
     static QString formatSize(uint64_t bytes);
@@ -263,6 +309,10 @@ private:
     void processNextFileJob();
     void flushPendingDeliveries();
     void markMessageDeliveredInHistory(const QString &chatId, const QString &messageId);
+    void startTransferSession(const QString &key, const QString &title, const QString &fileName, const QString &sizeStr, uint64_t totalBytes = 0);
+    void updateTransferSession(const QString &key, uint64_t transferred, uint64_t total, const QString &updatedFileName = {});
+    void finishTransferSession(const QString &key, const QString &statusText, bool success = true);
+    void refreshAggregateTransferUi(const QString &completedStatus = {});
     void startTransferUi(const QString &title, const QString &fileName, const QString &sizeStr);
     void updateTransferUi(uint64_t transferred, uint64_t total);
     void finishTransferUi(const QString &statusText);
@@ -311,14 +361,17 @@ private:
     qint64 m_lastSpeedMs = 0;
     double m_smoothedSpeedMBs = 0.0;
 
+    QHash<QString, ActiveTransferSession> m_activeTransfers;
+
     std::mutex m_confirmMutex;
     std::condition_variable m_confirmCv;
-    bool m_confirmWaiting = false;
-    bool m_confirmResult = false;
+    std::deque<std::shared_ptr<PendingConfirm>> m_confirmQueue;
     bool m_shuttingDown = false;
     std::atomic<bool> m_androidCanGoBack{false};
     std::atomic<qint64> m_lastBackMs{0};
     int m_androidKeyboardHeight = 0;
+    QStringList m_pendingSharePaths;
+    QString m_pendingShareText;
 
     bool m_incomingPromptVisible = false;
     QString m_incomingFileName;

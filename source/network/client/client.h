@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 #include <thread>
 
@@ -32,6 +33,15 @@ public:
                          TargetMode mode = TargetMode::Direct,
                          const QString &senderDeviceId = {});
 
+    void sendFilesBundleAsync(const QString &targetIp,
+                              int port,
+                              const QString &bundleName,
+                              const QStringList &paths,
+                              const QString &senderName,
+                              const QString &recipientName = {},
+                              TargetMode mode = TargetMode::Direct,
+                              const QString &senderDeviceId = {});
+
     void sendMessageAsync(const QString &targetIp,
                           int port,
                           const QString &sender,
@@ -47,6 +57,24 @@ signals:
     void transferFailed(const QString &errorMessage);
 
 private:
+    struct FolderFileEntry {
+        QString absPath;
+        QString relPath;
+        uint64_t size = 0;
+    };
+
+    void runFolderStream(const QString &targetIp,
+                         int port,
+                         const QString &folderName,
+                         const std::vector<QString> &relDirs,
+                         const std::vector<FolderFileEntry> &files,
+                         uint64_t totalBytes,
+                         uint32_t skippedSymlinks,
+                         const QString &senderName,
+                         const QString &recipientName,
+                         TargetMode mode,
+                         const QString &senderDeviceId);
+
     std::atomic<bool> m_isSending{false};
     std::thread m_workerThread;
 };

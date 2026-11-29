@@ -7,7 +7,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QMetaObject>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QVariantMap>
@@ -29,6 +31,34 @@ extern "C" JNIEXPORT void JNICALL
 Java_org_windrop_app_WinDropActivity_nativeSetKeyboardHeight(JNIEnv *, jclass, jint heightDp) {
     AppController::setNativeKeyboardHeight(static_cast<int>(heightDp));
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_windrop_app_WinDropActivity_nativeOnShareReceived(JNIEnv *env, jclass, jobjectArray jPaths, jstring jText) {
+    QStringList paths;
+    if (jPaths) {
+        const jsize len = env->GetArrayLength(jPaths);
+        for (jsize i = 0; i < len; ++i) {
+            auto jItem = static_cast<jstring>(env->GetObjectArrayElement(jPaths, i));
+            if (jItem) {
+                const char *utf = env->GetStringUTFChars(jItem, nullptr);
+                if (utf) {
+                    paths.push_back(QString::fromUtf8(utf));
+                    env->ReleaseStringUTFChars(jItem, utf);
+                }
+                env->DeleteLocalRef(jItem);
+            }
+        }
+    }
+    QString text;
+    if (jText) {
+        const char *utf = env->GetStringUTFChars(jText, nullptr);
+        if (utf) {
+            text = QString::fromUtf8(utf);
+            env->ReleaseStringUTFChars(jText, utf);
+        }
+    }
+    AppController::handleNativeAndroidShare(paths, text);
+}
 #endif
 
 AppController::AppController(QObject *parent)
@@ -47,6 +77,7 @@ AppController::AppController(QObject *parent)
     m_localIp = WinDrop::Net::Server::getLocalIpAddress();
 
     // Подтверждение входящего файла: от друзей (при включённом quickSaveFriends) принимаем автоматически по крипто-ID!
+    // Для остальных отправителей запросы выстраиваются в строгую FIFO-очередь без перезаписи диалога.
     m_server->setConfirmCallback([this](const QString &fileName, uint64_t size, const QString &sender, const QString &senderIp, const QString &senderDeviceId) -> bool {
         bool autoAcceptFriend = false;
         QMetaObject::invokeMethod(this, [this, senderIp, senderDeviceId, &autoAcceptFriend]() {
@@ -57,45 +88,74 @@ AppController::AppController(QObject *parent)
             return true;
         }
 
-        std::unique_lock<std::mutex> lock(m_confirmMutex);
-        if (m_shuttingDown) return false;
+        auto req = std::make_shared<PendingConfirm>();
+        req->fileName = fileName;
+        req->sizeStr = formatSize(size);
+        req->sender = sender;
 
-        m_confirmWaiting = true;
-        m_confirmResult = false;
+        {
+            std::lock_guard<std::mutex> lock(m_confirmMutex);
+            if (m_shuttingDown) return false;
+            m_confirmQueue.push_back(req);
+        }
 
-        const QString sizeStr = formatSize(size);
-        QMetaObject::invokeMethod(this, [this, fileName, sizeStr, sender]() {
-            m_incomingFileName = fileName;
-            m_incomingFileSize = sizeStr;
-            m_incomingSender = sender;
-            m_incomingPromptVisible = true;
-            emit incomingPromptChanged();
+        // Обновляем окно подтверждения в UI-потоке (показываем первый в очереди + счётчик ожидающих)
+        QMetaObject::invokeMethod(this, [this]() {
+            QString fn, sz, snd;
+            size_t qSize = 0;
+            {
+                std::lock_guard<std::mutex> lock(m_confirmMutex);
+                qSize = m_confirmQueue.size();
+                if (qSize > 0) {
+                    const auto &front = m_confirmQueue.front();
+                    fn = front->fileName;
+                    sz = front->sizeStr;
+                    snd = (qSize > 1)
+                        ? QStringLiteral("%1 (+%2 в очереди)").arg(front->sender).arg(qSize - 1)
+                        : front->sender;
+                }
+            }
+            if (qSize > 0) {
+                m_incomingFileName = fn;
+                m_incomingFileSize = sz;
+                m_incomingSender = snd;
+                m_incomingPromptVisible = true;
+                emit incomingPromptChanged();
+            }
         }, Qt::QueuedConnection);
 
-        m_confirmCv.wait(lock, [this]() { return !m_confirmWaiting || m_shuttingDown; });
-        return !m_shuttingDown && m_confirmResult;
+        std::unique_lock<std::mutex> lock(m_confirmMutex);
+        m_confirmCv.wait(lock, [this, &req]() { return req->decided || m_shuttingDown; });
+        return !m_shuttingDown && req->accepted;
     });
 
-    connect(m_server, &WinDrop::Net::Server::fileTransferStarted, this,
-            [this](const QString &fileName, uint64_t totalBytes, const QString &sender) {
-                startTransferUi(QStringLiteral("Приём от %1").arg(sender),
-                                fileName, formatSize(totalBytes));
+    connect(m_server, &WinDrop::Net::Server::transferSessionStarted, this,
+            [this](uint64_t transferId, const QString &fileName, uint64_t totalBytes, const QString &sender) {
+                startTransferSession(
+                    QStringLiteral("in_%1").arg(transferId),
+                    QStringLiteral("Приём от %1").arg(sender),
+                    fileName,
+                    formatSize(totalBytes),
+                    totalBytes);
             });
 
-    connect(m_server, &WinDrop::Net::Server::fileTransferProgress, this,
-            [this](const QString &, uint64_t receivedBytes, uint64_t totalBytes) {
-                updateTransferUi(receivedBytes, totalBytes);
+    connect(m_server, &WinDrop::Net::Server::transferSessionProgress, this,
+            [this](uint64_t transferId, const QString &fileName, uint64_t receivedBytes, uint64_t totalBytes) {
+                updateTransferSession(QStringLiteral("in_%1").arg(transferId), receivedBytes, totalBytes, fileName);
+            });
+
+    connect(m_server, &WinDrop::Net::Server::transferSessionFinished, this,
+            [this](uint64_t transferId, const QString &statusText, bool success) {
+                finishTransferSession(QStringLiteral("in_%1").arg(transferId), statusText, success);
             });
 
     connect(m_server, &WinDrop::Net::Server::fileTransferCompletedFrom, this,
             [this](const QString &fileName, const QString &savedPath, uint64_t totalBytes,
                    const QString &sender, const QString &senderIp, const QString &senderDeviceId) {
-                finishTransferUi(QStringLiteral("✓ Файл «%1» получен!").arg(fileName));
-
                 // Отображаем полученный файл прямо в переписке с отправителем
                 const QString targetChatId = m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
                 MessageItem msg;
-                msg.id = QStringLiteral("in_file_%1").arg(QDateTime::currentMSecsSinceEpoch());
+                msg.id = QStringLiteral("in_file_%1_%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(QRandomGenerator::global()->generate() & 0xFFFF);
                 msg.senderName = sender.isEmpty() ? senderIp : sender;
                 msg.senderId = senderDeviceId.isEmpty() ? senderIp : senderDeviceId;
                 msg.isOutgoing = false;
@@ -108,6 +168,9 @@ AppController::AppController(QObject *parent)
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
+                emit trayNotificationRequested(
+                    QStringLiteral("Файл от %1").arg(msg.senderName),
+                    QStringLiteral("%1 (%2)").arg(fileName, msg.extraInfo));
                 emit activeChatChanged();
             });
 
@@ -118,12 +181,10 @@ AppController::AppController(QObject *parent)
                 const QString integrityTag = (corruptedFiles == 0 && rootHashMatch)
                     ? QStringLiteral("SHA-256 ✓")
                     : QStringLiteral("повреждено: %1").arg(corruptedFiles);
-                finishTransferUi(QStringLiteral("✓ Каталог «%1» получен (%2 файлов • %3)")
-                                     .arg(folderName).arg(verifiedFiles).arg(integrityTag));
 
                 const QString targetChatId = m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
                 MessageItem msg;
-                msg.id = QStringLiteral("in_dir_%1").arg(QDateTime::currentMSecsSinceEpoch());
+                msg.id = QStringLiteral("in_dir_%1_%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(QRandomGenerator::global()->generate() & 0xFFFF);
                 msg.senderName = sender.isEmpty() ? senderIp : sender;
                 msg.senderId = senderDeviceId.isEmpty() ? senderIp : senderDeviceId;
                 msg.isOutgoing = false;
@@ -138,6 +199,9 @@ AppController::AppController(QObject *parent)
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
+                emit trayNotificationRequested(
+                    QStringLiteral("Каталог от %1").arg(msg.senderName),
+                    QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(verifiedFiles));
                 emit activeChatChanged();
             });
 
@@ -159,6 +223,9 @@ AppController::AppController(QObject *parent)
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
+                emit trayNotificationRequested(
+                    isBroadcast ? QStringLiteral("Общий чат • %1").arg(msg.senderName) : msg.senderName,
+                    text.left(120));
                 emit activeChatChanged();
             });
 
@@ -166,7 +233,7 @@ AppController::AppController(QObject *parent)
 
     connect(m_client, &WinDrop::Net::Client::transferProgress, this,
             [this](uint64_t sent, uint64_t total) {
-                updateTransferUi(sent, total);
+                updateTransferSession(QStringLiteral("out_client"), sent, total);
             });
 
     connect(m_client, &WinDrop::Net::Client::transferCompleted, this,
@@ -178,7 +245,7 @@ AppController::AppController(QObject *parent)
                 if (!m_fileQueue.empty()) {
                     processNextFileJob();
                 } else {
-                    finishTransferUi(QStringLiteral("✓ Успешно отправлено!"));
+                    finishTransferSession(QStringLiteral("out_client"), QStringLiteral("✓ Успешно отправлено!"), true);
                 }
             });
 
@@ -188,7 +255,7 @@ AppController::AppController(QObject *parent)
                 if (!m_fileQueue.empty()) {
                     processNextFileJob();
                 } else {
-                    cancelTransfer();
+                    finishTransferSession(QStringLiteral("out_client"), QString(), false);
                 }
                 emit notificationRequested(QStringLiteral("Передача отклонена"), err, true);
             });
@@ -211,6 +278,14 @@ AppController::AppController(QObject *parent)
         finishUnlockInitialization(
             QStringLiteral("Автовход в профиль «%1» («Запомнить меня»)").arg(m_vault.displayName()));
     }
+
+#ifdef Q_OS_ANDROID
+    // Если приложение было запущено через системное «Поделиться → WinDrop», забираем отложенные файлы
+    QJniObject::callStaticMethod<void>(
+        "org/windrop/app/WinDropActivity",
+        "dispatchPendingShareIfAny",
+        "()V");
+#endif
 }
 
 AppController::~AppController() {
@@ -219,8 +294,11 @@ AppController::~AppController() {
     {
         std::lock_guard<std::mutex> lock(m_confirmMutex);
         m_shuttingDown = true;
-        m_confirmWaiting = false;
-        m_confirmResult = false;
+        for (auto &req : m_confirmQueue) {
+            req->accepted = false;
+            req->decided = true;
+        }
+        m_confirmQueue.clear();
     }
     m_confirmCv.notify_all();
 
@@ -904,14 +982,36 @@ void AppController::stopServer() {
 }
 
 void AppController::respondIncomingTransfer(bool accepted) {
+    QString nextFile, nextSize, nextSender;
+    bool hasNext = false;
     {
         std::lock_guard<std::mutex> lock(m_confirmMutex);
-        m_confirmResult = accepted;
-        m_confirmWaiting = false;
+        if (!m_confirmQueue.empty()) {
+            auto front = m_confirmQueue.front();
+            m_confirmQueue.pop_front();
+            front->accepted = accepted;
+            front->decided = true;
+        }
+        if (!m_confirmQueue.empty()) {
+            hasNext = true;
+            const auto &next = m_confirmQueue.front();
+            nextFile = next->fileName;
+            nextSize = next->sizeStr;
+            nextSender = (m_confirmQueue.size() > 1)
+                ? QStringLiteral("%1 (+%2 в очереди)").arg(next->sender).arg(m_confirmQueue.size() - 1)
+                : next->sender;
+        }
     }
     m_confirmCv.notify_all();
 
-    m_incomingPromptVisible = false;
+    if (hasNext) {
+        m_incomingFileName = nextFile;
+        m_incomingFileSize = nextSize;
+        m_incomingSender = nextSender;
+        m_incomingPromptVisible = true;
+    } else {
+        m_incomingPromptVisible = false;
+    }
     emit incomingPromptChanged();
 }
 
@@ -1014,6 +1114,153 @@ void AppController::sendChatMessage(const QString &text) {
     recordChatMessage(m_activeChatId, msg, false);
 }
 
+void AppController::sendChatMessageWithReply(const QString &text, const QString &replySender, const QString &replySnippet) {
+    const QString cleanText = text.trimmed();
+    if (cleanText.isEmpty()) return;
+
+    const QString cleanSnippet = replySnippet.simplified().left(90);
+    if (cleanSnippet.isEmpty()) {
+        sendChatMessage(cleanText);
+        return;
+    }
+
+    const QString author = replySender.trimmed().isEmpty() ? QStringLiteral("Сообщение") : replySender.trimmed();
+    const QString formatted = QStringLiteral("↩ %1: %2\n%3").arg(author, cleanSnippet, cleanText);
+    sendChatMessage(formatted);
+}
+
+bool AppController::isImagePath(const QString &filePath, const QString &fileName) const {
+    const QString target = !fileName.isEmpty() ? fileName : filePath;
+    if (target.isEmpty() || target.startsWith(QStringLiteral("📁"))) return false;
+    const QString ext = QFileInfo(target).suffix().toLower();
+    return ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
+           ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
+           ext == QStringLiteral("gif") || ext == QStringLiteral("bmp");
+}
+
+QUrl AppController::imagePreviewUrl(const QString &filePath) const {
+    if (filePath.isEmpty()) return {};
+    if (QFileInfo::exists(filePath)) {
+        return QUrl::fromLocalFile(filePath);
+    }
+    if (filePath.startsWith(QStringLiteral("content://")) || filePath.startsWith(QStringLiteral("file://"))) {
+        return QUrl(filePath);
+    }
+    return {};
+}
+
+bool AppController::pasteImageFromClipboard() {
+    const QClipboard *cb = QGuiApplication::clipboard();
+    if (!cb) return false;
+
+    const QImage img = cb->image();
+    if (img.isNull()) return false;
+
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/clipboard");
+    QDir().mkpath(dir);
+    const QString fileName = QStringLiteral("Screenshot_%1.png")
+                                 .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
+    const QString outPath = QDir(dir).filePath(fileName);
+    if (!img.save(outPath, "PNG")) {
+        return false;
+    }
+
+    sendChatFile(QUrl::fromLocalFile(outPath));
+    return true;
+}
+
+void AppController::sendClipboardNow() {
+    if (pasteImageFromClipboard()) {
+        return;
+    }
+    const QClipboard *cb = QGuiApplication::clipboard();
+    const QString text = cb ? cb->text().trimmed() : QString();
+    if (!text.isEmpty()) {
+        sendChatMessage(text);
+    } else {
+        emit notificationRequested(
+            QStringLiteral("Буфер обмена"),
+            QStringLiteral("В буфере обмена сейчас нет текста или изображения."),
+            false);
+    }
+}
+
+void AppController::copyTextToClipboard(const QString &text) {
+    if (text.isEmpty()) return;
+    if (QClipboard *cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+    }
+}
+
+void AppController::openExternalLink(const QString &url) {
+    const QString trimmed = url.trimmed();
+    if (trimmed.isEmpty()) return;
+    QDesktopServices::openUrl(QUrl::fromUserInput(trimmed));
+}
+
+void AppController::clearActiveChatHistory() {
+    if (m_activeChatId.isEmpty()) return;
+    m_chatHistory.remove(m_activeChatId);
+    m_messageModel->clear();
+    m_chatModel->updateLastMessage(m_activeChatId, QStringLiteral("История очищена"), QString(), false);
+    persistFriendsToVault();
+    emit activeChatChanged();
+}
+
+void AppController::requestQuitApp() {
+    emit quitRequested();
+}
+
+QString AppController::pendingShareSummary() const {
+    if (!m_pendingSharePaths.isEmpty()) {
+        if (m_pendingSharePaths.size() == 1) {
+            return QStringLiteral("Файл: %1").arg(QFileInfo(m_pendingSharePaths.first()).fileName());
+        }
+        return QStringLiteral("Выбрано файлов: %1 (уйдут каталогом)").arg(m_pendingSharePaths.size());
+    }
+    if (!m_pendingShareText.isEmpty()) {
+        return QStringLiteral("Текст: %1").arg(m_pendingShareText.simplified().left(48));
+    }
+    return {};
+}
+
+void AppController::sendPendingShareToActiveChat() {
+    if (!hasPendingShare()) return;
+    const QStringList paths = m_pendingSharePaths;
+    const QString text = m_pendingShareText;
+    m_pendingSharePaths.clear();
+    m_pendingShareText.clear();
+    emit pendingShareChanged();
+
+    if (!paths.isEmpty()) {
+        QList<QUrl> urls;
+        for (const QString &p : paths) {
+            urls.push_back(QUrl::fromLocalFile(p));
+        }
+        sendChatFiles(urls);
+    }
+    if (!text.trimmed().isEmpty()) {
+        sendChatMessage(text);
+    }
+}
+
+void AppController::discardPendingShare() {
+    if (!hasPendingShare()) return;
+    m_pendingSharePaths.clear();
+    m_pendingShareText.clear();
+    emit pendingShareChanged();
+}
+
+void AppController::handleNativeAndroidShare(const QStringList &filePaths, const QString &sharedText) {
+    AppController *inst = g_appControllerInstance.load();
+    if (!inst) return;
+    QMetaObject::invokeMethod(inst, [inst, filePaths, sharedText]() {
+        inst->m_pendingSharePaths = filePaths;
+        inst->m_pendingShareText = sharedText;
+        emit inst->pendingShareChanged();
+    }, Qt::QueuedConnection);
+}
+
 void AppController::sendChatFile(const QUrl &fileUrl) {
     QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
     if (localPath.isEmpty()) return;
@@ -1113,9 +1360,117 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
 }
 
 void AppController::sendChatFiles(const QList<QUrl> &urls) {
-    for (const QUrl &u : urls) {
-        sendChatFile(u);
+    if (urls.isEmpty()) return;
+    if (urls.size() == 1) {
+        sendChatFile(urls.first());
+        return;
     }
+
+    // При выборе 2 и более файлов автоматически объединяем их в единый каталог (пакет) с проверкой SHA-256!
+    const auto *chat = m_chatModel->findById(m_activeChatId);
+    if (!chat) return;
+
+    QStringList resolvedPaths;
+    uint64_t totalSize = 0;
+
+    for (const QUrl &u : urls) {
+        QString localPath = u.isLocalFile() ? u.toLocalFile() : u.toString();
+        if (localPath.isEmpty()) continue;
+
+#ifdef Q_OS_ANDROID
+        if (localPath.startsWith(QStringLiteral("content://"))) {
+            QJniObject jUri = QJniObject::fromString(localPath);
+            QJniObject jCopied = QJniObject::callStaticObjectMethod(
+                "org/windrop/app/WinDropActivity",
+                "copyContentUriToOutgoing",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                jUri.object<jstring>());
+            if (jCopied.isValid() && !jCopied.toString().isEmpty()) {
+                localPath = jCopied.toString();
+            }
+        }
+#endif
+        QFileInfo fi(localPath);
+        if (!fi.exists()) continue;
+        resolvedPaths.push_back(fi.absoluteFilePath());
+        if (fi.isFile()) {
+            totalSize += static_cast<uint64_t>(std::max<qint64>(0, fi.size()));
+        }
+    }
+
+    if (resolvedPaths.isEmpty()) return;
+    if (resolvedPaths.size() == 1) {
+        sendChatFile(QUrl::fromLocalFile(resolvedPaths.first()));
+        return;
+    }
+
+    const QString bundleName = QStringLiteral("Подборка_%1")
+                                   .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
+    const QString msgId = QStringLiteral("bundle_%1").arg(QDateTime::currentMSecsSinceEpoch());
+
+    if (chat->isBroadcast) {
+        if (m_discoveredDevices.empty()) {
+            emit notificationRequested(
+                QStringLiteral("Отправка каталога"),
+                QStringLiteral("В локальной сети пока нет других онлайн-устройств."),
+                false);
+            return;
+        }
+        for (const auto &dev : m_discoveredDevices) {
+            int port = 8000;
+            if (dev.id.contains(':')) {
+                bool ok = false;
+                int p = dev.id.section(':', -1).toInt(&ok);
+                if (ok && p > 0) port = p;
+            }
+            enqueueFileJob({dev.ip, port, QString(), dev.alias, WinDrop::Net::TargetMode::Broadcast,
+                            m_activeChatId, msgId, true, bundleName, resolvedPaths});
+        }
+    } else if (chat->isGroup) {
+        int queuedOnline = 0;
+        for (const QString &memberId : chat->memberIds) {
+            const auto *m = m_chatModel->findById(memberId);
+            if (!m) continue;
+            if (m->isOnline && !m->ip.isEmpty()) {
+                enqueueFileJob({m->ip, m->port, QString(), m->title, WinDrop::Net::TargetMode::Group,
+                                m_activeChatId, msgId, true, bundleName, resolvedPaths});
+                ++queuedOnline;
+            }
+        }
+        if (queuedOnline == 0) {
+            emit notificationRequested(
+                QStringLiteral("Отправка подборки"),
+                QStringLiteral("В группе сейчас нет участников в сети."),
+                false);
+            return;
+        }
+    } else {
+        if (chat->isOnline && !chat->ip.isEmpty()) {
+            enqueueFileJob({chat->ip, chat->port, QString(), chat->title, WinDrop::Net::TargetMode::Direct,
+                            m_activeChatId, msgId, true, bundleName, resolvedPaths});
+        } else {
+            // Если собеседник оффлайн — ставим файлы в отложенную очередь
+            for (const QString &p : resolvedPaths) {
+                m_pendingDeliveries.push_back({chat->id, msgId, true, p, false});
+            }
+        }
+    }
+
+    MessageItem msg;
+    msg.id = msgId;
+    msg.senderName = m_deviceAlias;
+    msg.senderId = myDeviceId();
+    msg.isOutgoing = true;
+    msg.type = MessageType::File;
+    msg.content = QStringLiteral("📁 %1 (%2 файлов)").arg(bundleName).arg(resolvedPaths.size());
+    msg.extraInfo = totalSize > 0
+        ? QStringLiteral("%1 • каталог SHA-256").arg(formatSize(totalSize))
+        : QStringLiteral("Каталог • SHA-256");
+    msg.filePath = QFileInfo(resolvedPaths.first()).absolutePath();
+    msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
+    msg.isDelivered = false;
+
+    recordChatMessage(m_activeChatId, msg, false);
 }
 
 void AppController::sendChatFolder(const QUrl &folderUrl) {
@@ -1375,11 +1730,14 @@ void AppController::processNextFileJob() {
     m_fileQueue.erase(m_fileQueue.begin());
     m_fileJobRunning = true;
 
+    const bool isBundleJob = !m_currentFileJob.bundlePaths.isEmpty();
     QFileInfo fi(m_currentFileJob.filePath);
-    const bool isDirJob = m_currentFileJob.isFolder || fi.isDir();
-    const QString labelName = isDirJob
-        ? (QStringLiteral("📁 ") + QDir(fi.absoluteFilePath()).dirName())
-        : fi.fileName();
+    const bool isDirJob = isBundleJob || m_currentFileJob.isFolder || fi.isDir();
+    const QString labelName = isBundleJob
+        ? QStringLiteral("📁 %1 (%2 файлов)").arg(m_currentFileJob.bundleName).arg(m_currentFileJob.bundlePaths.size())
+        : (isDirJob
+               ? (QStringLiteral("📁 ") + QDir(fi.absoluteFilePath()).dirName())
+               : fi.fileName());
     const QString sizeStr = isDirJob
         ? QStringLiteral("Каталог • SHA-256")
         : formatSize(static_cast<uint64_t>(fi.size()));
@@ -1392,7 +1750,17 @@ void AppController::processNextFileJob() {
         labelName,
         sizeStr);
 
-    if (isDirJob) {
+    if (isBundleJob) {
+        m_client->sendFilesBundleAsync(
+            m_currentFileJob.targetIp,
+            m_currentFileJob.port,
+            m_currentFileJob.bundleName,
+            m_currentFileJob.bundlePaths,
+            m_deviceAlias,
+            m_currentFileJob.recipientName,
+            m_currentFileJob.mode,
+            myDeviceId());
+    } else if (isDirJob) {
         m_client->sendFolderAsync(
             m_currentFileJob.targetIp,
             m_currentFileJob.port,
@@ -1672,65 +2040,87 @@ QString AppController::formatSize(uint64_t bytes) {
     return QString::number(dBytes / 1024.0, 'f', 1) + QStringLiteral(" КБ");
 }
 
-void AppController::startTransferUi(const QString &title, const QString &fileName, const QString &sizeStr) {
-    m_transferTitle = title;
-    m_transferFileInfo = QStringLiteral("%1 (%2)").arg(fileName, sizeStr);
-    m_transferProgress = 0;
-    m_transferStats = QStringLiteral("0% • Подключение к сокету...");
+void AppController::startTransferSession(const QString &key, const QString &title, const QString &fileName, const QString &sizeStr, uint64_t totalBytes) {
+    ActiveTransferSession sess;
+    sess.key = key;
+    sess.title = title;
+    sess.fileName = fileName;
+    sess.sizeStr = sizeStr;
+    sess.transferred = 0;
+    sess.total = totalBytes;
+    sess.timer.restart();
+    m_activeTransfers.insert(key, sess);
+
     m_transferFinished = false;
     m_transferActive = true;
-    m_transferTotalBytes = 0;
-    m_lastSpeedBytes = 0;
-    m_lastSpeedMs = 0;
-    m_smoothedSpeedMBs = 0.0;
-    m_transferTimer.restart();
-    emit transferStateChanged();
+    refreshAggregateTransferUi();
 }
 
-void AppController::updateTransferUi(uint64_t transferred, uint64_t total) {
+void AppController::updateTransferSession(const QString &key, uint64_t transferred, uint64_t total, const QString &updatedFileName) {
     if (total == 0) return;
-    m_transferTotalBytes = total;
-    m_transferProgress = static_cast<int>((transferred * 100) / total);
+    auto it = m_activeTransfers.find(key);
+    if (it == m_activeTransfers.end()) {
+        ActiveTransferSession sess;
+        sess.key = key;
+        sess.title = QStringLiteral("Передача файла");
+        sess.fileName = updatedFileName;
+        sess.sizeStr = formatSize(total);
+        sess.timer.restart();
+        it = m_activeTransfers.insert(key, sess);
+    }
 
-    const qint64 elapsedMs = m_transferTimer.isValid() ? m_transferTimer.elapsed() : 0;
-    const qint64 dtMs = elapsedMs - m_lastSpeedMs;
-    if (dtMs >= 150 && transferred >= m_lastSpeedBytes) {
-        const double instMBs = (static_cast<double>(transferred - m_lastSpeedBytes) / (1024.0 * 1024.0))
+    auto &s = it.value();
+    if (!updatedFileName.isEmpty()) {
+        s.fileName = updatedFileName;
+    }
+    s.transferred = std::min(transferred, total);
+    s.total = total;
+    if (s.sizeStr.isEmpty()) {
+        s.sizeStr = formatSize(total);
+    }
+
+    const qint64 elapsedMs = s.timer.isValid() ? s.timer.elapsed() : 0;
+    const qint64 dtMs = elapsedMs - s.lastSpeedMs;
+    if (dtMs >= 150 && s.transferred >= s.lastSpeedBytes) {
+        const double instMBs = (static_cast<double>(s.transferred - s.lastSpeedBytes) / (1024.0 * 1024.0))
                                / (static_cast<double>(dtMs) / 1000.0);
-        m_smoothedSpeedMBs = (m_smoothedSpeedMBs <= 0.01)
+        s.smoothedSpeedMBs = (s.smoothedSpeedMBs <= 0.01)
             ? instMBs
-            : (m_smoothedSpeedMBs * 0.65 + instMBs * 0.35);
-        m_lastSpeedBytes = transferred;
-        m_lastSpeedMs = elapsedMs;
+            : (s.smoothedSpeedMBs * 0.65 + instMBs * 0.35);
+        s.lastSpeedBytes = s.transferred;
+        s.lastSpeedMs = elapsedMs;
     }
 
-    QString stats = QStringLiteral("%1% • %2 / %3")
-                        .arg(m_transferProgress)
-                        .arg(formatSize(transferred), formatSize(total));
-    if (m_smoothedSpeedMBs >= 0.05) {
-        stats += QStringLiteral(" • %1 МБ/с").arg(m_smoothedSpeedMBs, 0, 'f', 1);
-        if (transferred < total) {
-            const double remMB = static_cast<double>(total - transferred) / (1024.0 * 1024.0);
-            const int etaSec = static_cast<int>(remMB / m_smoothedSpeedMBs + 0.5);
-            if (etaSec >= 60) {
-                stats += QStringLiteral(" • ~%1м %2с").arg(etaSec / 60).arg(etaSec % 60);
-            } else if (etaSec >= 1) {
-                stats += QStringLiteral(" • ~%1с").arg(etaSec);
-            }
-        }
-    }
-
-    m_transferStats = stats;
-    emit transferStateChanged();
+    refreshAggregateTransferUi();
 }
 
-void AppController::finishTransferUi(const QString &statusText) {
-    m_transferProgress = 100;
+void AppController::finishTransferSession(const QString &key, const QString &statusText, bool success) {
+    uint64_t doneBytes = 0;
+    qint64 doneMs = 0;
+    if (auto it = m_activeTransfers.find(key); it != m_activeTransfers.end()) {
+        doneBytes = it.value().total;
+        doneMs = it.value().timer.isValid() ? it.value().timer.elapsed() : 0;
+        m_activeTransfers.erase(it);
+    }
+
+    // Если параллельно ещё идут другие передачи — не закрываем TransferCard, а плавно показываем оставшиеся!
+    if (!m_activeTransfers.isEmpty()) {
+        m_transferFinished = false;
+        m_transferActive = true;
+        refreshAggregateTransferUi();
+        return;
+    }
+
+    if (!success && statusText.isEmpty()) {
+        cancelTransfer();
+        return;
+    }
+
+    m_transferProgress = success ? 100 : m_transferProgress;
     QString finalStats = statusText;
-    const qint64 totalMs = m_transferTimer.isValid() ? m_transferTimer.elapsed() : 0;
-    if (totalMs > 0 && m_transferTotalBytes >= 256 * 1024) {
-        const double avgMBs = (static_cast<double>(m_transferTotalBytes) / (1024.0 * 1024.0))
-                              / (static_cast<double>(totalMs) / 1000.0);
+    if (success && doneMs > 0 && doneBytes >= 256 * 1024) {
+        const double avgMBs = (static_cast<double>(doneBytes) / (1024.0 * 1024.0))
+                              / (static_cast<double>(doneMs) / 1000.0);
         if (avgMBs >= 0.1) {
             finalStats += QStringLiteral(" • %1 МБ/с").arg(avgMBs, 0, 'f', 1);
         }
@@ -1738,4 +2128,98 @@ void AppController::finishTransferUi(const QString &statusText) {
     m_transferStats = finalStats;
     m_transferFinished = true;
     emit transferStateChanged();
+}
+
+void AppController::refreshAggregateTransferUi(const QString &) {
+    const int count = m_activeTransfers.size();
+    if (count == 0) return;
+
+    if (count == 1) {
+        const auto &s = m_activeTransfers.cbegin().value();
+        m_transferTitle = s.title;
+        m_transferFileInfo = s.sizeStr.isEmpty()
+            ? s.fileName
+            : QStringLiteral("%1 (%2)").arg(s.fileName, s.sizeStr);
+
+        if (s.total > 0) {
+            m_transferProgress = static_cast<int>((s.transferred * 100) / s.total);
+            QString stats = QStringLiteral("%1% • %2 / %3")
+                                .arg(m_transferProgress)
+                                .arg(formatSize(s.transferred), formatSize(s.total));
+            if (s.smoothedSpeedMBs >= 0.05) {
+                stats += QStringLiteral(" • %1 МБ/с").arg(s.smoothedSpeedMBs, 0, 'f', 1);
+                if (s.transferred < s.total) {
+                    const double remMB = static_cast<double>(s.total - s.transferred) / (1024.0 * 1024.0);
+                    const int etaSec = static_cast<int>(remMB / s.smoothedSpeedMBs + 0.5);
+                    if (etaSec >= 60) {
+                        stats += QStringLiteral(" • ~%1м %2с").arg(etaSec / 60).arg(etaSec % 60);
+                    } else if (etaSec >= 1) {
+                        stats += QStringLiteral(" • ~%1с").arg(etaSec);
+                    }
+                }
+            }
+            m_transferStats = stats;
+        } else {
+            m_transferProgress = 0;
+            m_transferStats = QStringLiteral("0% • Подключение к сокету...");
+        }
+    } else {
+        uint64_t sumTransferred = 0;
+        uint64_t sumTotal = 0;
+        double sumSpeedMBs = 0.0;
+        QStringList names;
+        int incomingCount = 0;
+        for (auto it = m_activeTransfers.cbegin(); it != m_activeTransfers.cend(); ++it) {
+            const auto &s = it.value();
+            sumTransferred += s.transferred;
+            sumTotal += s.total;
+            sumSpeedMBs += s.smoothedSpeedMBs;
+            if (!s.fileName.isEmpty()) names.push_back(s.fileName);
+            if (s.key.startsWith(QStringLiteral("in_"))) ++incomingCount;
+        }
+
+        m_transferTitle = (incomingCount == count)
+            ? QStringLiteral("Параллельный приём (%1 файлов)").arg(count)
+            : QStringLiteral("Активные передачи (%1)").arg(count);
+        m_transferFileInfo = names.join(QStringLiteral(" • "));
+
+        if (sumTotal > 0) {
+            m_transferProgress = static_cast<int>((std::min(sumTransferred, sumTotal) * 100) / sumTotal);
+            QString stats = QStringLiteral("%1% • %2 / %3")
+                                .arg(m_transferProgress)
+                                .arg(formatSize(sumTransferred), formatSize(sumTotal));
+            if (sumSpeedMBs >= 0.05) {
+                stats += QStringLiteral(" • %1 МБ/с").arg(sumSpeedMBs, 0, 'f', 1);
+                if (sumTransferred < sumTotal) {
+                    const double remMB = static_cast<double>(sumTotal - sumTransferred) / (1024.0 * 1024.0);
+                    const int etaSec = static_cast<int>(remMB / sumSpeedMBs + 0.5);
+                    if (etaSec >= 60) {
+                        stats += QStringLiteral(" • ~%1м %2с").arg(etaSec / 60).arg(etaSec % 60);
+                    } else if (etaSec >= 1) {
+                        stats += QStringLiteral(" • ~%1с").arg(etaSec);
+                    }
+                }
+            }
+            m_transferStats = stats;
+        } else {
+            m_transferProgress = 0;
+            m_transferStats = QStringLiteral("Подключение...");
+        }
+    }
+
+    m_transferFinished = false;
+    m_transferActive = true;
+    emit transferStateChanged();
+}
+
+void AppController::startTransferUi(const QString &title, const QString &fileName, const QString &sizeStr) {
+    startTransferSession(QStringLiteral("out_client"), title, fileName, sizeStr, 0);
+}
+
+void AppController::updateTransferUi(uint64_t transferred, uint64_t total) {
+    updateTransferSession(QStringLiteral("out_client"), transferred, total);
+}
+
+void AppController::finishTransferUi(const QString &statusText) {
+    finishTransferSession(QStringLiteral("out_client"), statusText, true);
 }

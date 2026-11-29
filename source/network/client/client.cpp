@@ -7,6 +7,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QTcpSocket>
 #include <condition_variable>
 #include <deque>
@@ -207,10 +208,39 @@ void Client::sendFileAsync(const QString &targetIp, int port,
             return;
         }
 
+        uint64_t resumeOffset = 0;
+        if (respHdr.payloadSize >= sizeof(FileSendResponsePayload)) {
+            FileSendResponsePayload respPayload{};
+            if (!receiveExactSocket(socket, &respPayload, sizeof(respPayload))) {
+                emit transferFailed(QStringLiteral("Ошибка чтения ответа передачи"));
+                m_isSending.store(false);
+                return;
+            }
+            if (respHdr.payloadSize > sizeof(respPayload)) {
+                std::vector<uint8_t> skip(static_cast<size_t>(respHdr.payloadSize - sizeof(respPayload)));
+                (void)receiveExactSocket(socket, skip.data(), skip.size());
+            }
+            resumeOffset = respPayload.resumeOffset;
+        } else if (respHdr.payloadSize > 0) {
+            std::vector<uint8_t> skip(static_cast<size_t>(respHdr.payloadSize));
+            (void)receiveExactSocket(socket, skip.data(), skip.size());
+        }
+
         if (respHdr.reserved == 0) {
             emit transferFailed(QStringLiteral("Получатель отклонил приём файла"));
             m_isSending.store(false);
             return;
+        }
+
+        if (resumeOffset > 0 && resumeOffset < fileSize && file.seek(static_cast<qint64>(resumeOffset))) {
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
+                targetIp,
+                QStringLiteral("Докачка файла «%1» с позиции %2 / %3 байт")
+                    .arg(fileName).arg(resumeOffset).arg(fileSize));
+            emit transferProgress(resumeOffset, fileSize);
+        } else {
+            resumeOffset = 0;
         }
 
         // Конвейер с пулом переиспользуемых фрейм-буферов (0 аллокаций и 0 memcpy в цикле):
@@ -232,8 +262,8 @@ void Client::sendFileAsync(const QString &targetIp, int port,
         }
 
         std::thread readerThread([&]() {
-            uint64_t remaining = fileSize;
-            uint64_t chunkIndex = 0;
+            uint64_t remaining = fileSize - resumeOffset;
+            uint64_t chunkIndex = resumeOffset / CHUNK_SIZE;
 
             while (remaining > 0) {
                 FrameSlot slot;
@@ -287,7 +317,7 @@ void Client::sendFileAsync(const QString &targetIp, int port,
             qCv.notify_all();
         });
 
-        uint64_t totalSent = 0;
+        uint64_t totalSent = resumeOffset;
         QElapsedTimer uiTimer;
         uiTimer.start();
         bool netOk = true;
@@ -389,18 +419,11 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
         QString folderName = rootDir.dirName();
         if (folderName.isEmpty()) folderName = QStringLiteral("WinDrop_Folder");
 
-        struct FileEntry {
-            QString absPath;
-            QString relPath;
-            uint64_t size = 0;
-        };
-
         std::vector<QString> relDirs;
-        std::vector<FileEntry> files;
+        std::vector<FolderFileEntry> files;
         uint64_t totalBytes = 0;
         uint32_t skippedSymlinks = 0;
 
-        // Быстрый проход только по метаданным (без FollowSymlinks — защита от зацикливания)
         QDirIterator it(rootDir.absolutePath(),
                         QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
@@ -424,6 +447,129 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
             }
         }
 
+        runFolderStream(targetIp, port, folderName, relDirs, files, totalBytes, skippedSymlinks,
+                        senderName, recipientName, mode, senderDeviceId);
+        m_isSending.store(false);
+    });
+}
+
+void Client::sendFilesBundleAsync(const QString &targetIp, int port,
+                                  const QString &bundleName,
+                                  const QStringList &paths,
+                                  const QString &senderName,
+                                  const QString &recipientName,
+                                  TargetMode mode,
+                                  const QString &senderDeviceId)
+{
+    if (m_isSending.load()) {
+        emit transferFailed(QStringLiteral("Уже выполняется другая передача"));
+        return;
+    }
+
+    if (m_workerThread.joinable()) {
+        m_workerThread.join();
+    }
+
+    m_isSending.store(true);
+
+    m_workerThread = std::thread([this, targetIp, port, bundleName, paths, senderName, recipientName, mode, senderDeviceId]() {
+        std::vector<QString> relDirs;
+        std::vector<FolderFileEntry> files;
+        QSet<QString> usedRelPaths;
+        uint64_t totalBytes = 0;
+        uint32_t skippedSymlinks = 0;
+
+        auto makeUniqueRel = [&](const QString &candidate) -> QString {
+            if (!usedRelPaths.contains(candidate.toLower())) {
+                usedRelPaths.insert(candidate.toLower());
+                return candidate;
+            }
+            QFileInfo cfi(candidate);
+            const QString base = cfi.completeBaseName();
+            const QString ext = cfi.suffix();
+            const QString dir = cfi.path();
+            for (int n = 2; n < 10000; ++n) {
+                QString name = ext.isEmpty()
+                    ? QStringLiteral("%1_%2").arg(base).arg(n)
+                    : QStringLiteral("%1_%2.%3").arg(base).arg(n).arg(ext);
+                QString full = (dir == QStringLiteral(".") || dir.isEmpty())
+                    ? name
+                    : (dir + QLatin1Char('/') + name);
+                if (!usedRelPaths.contains(full.toLower())) {
+                    usedRelPaths.insert(full.toLower());
+                    return full;
+                }
+            }
+            return candidate;
+        };
+
+        for (const QString &p : paths) {
+            QFileInfo fi(p);
+            if (!fi.exists() || fi.isSymLink()) continue;
+
+            if (fi.isFile()) {
+                const QString rel = makeUniqueRel(fi.fileName());
+                const uint64_t sz = static_cast<uint64_t>(std::max<qint64>(0, fi.size()));
+                files.push_back({fi.absoluteFilePath(), rel, sz});
+                totalBytes += sz;
+            } else if (fi.isDir()) {
+                const QDir subRoot(fi.absoluteFilePath());
+                QString prefix = subRoot.dirName();
+                if (prefix.isEmpty()) prefix = QStringLiteral("Folder");
+                relDirs.push_back(prefix);
+
+                QDirIterator it(subRoot.absolutePath(),
+                                QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot,
+                                QDirIterator::Subdirectories);
+                while (it.hasNext()) {
+                    it.next();
+                    const QFileInfo sfi = it.fileInfo();
+                    if (sfi.isSymLink()) {
+                        ++skippedSymlinks;
+                        continue;
+                    }
+                    QString rel = subRoot.relativeFilePath(sfi.absoluteFilePath());
+                    rel.replace(QLatin1Char('\\'), QLatin1Char('/'));
+                    if (rel.isEmpty() || rel == QStringLiteral(".")) continue;
+                    const QString fullRel = prefix + QLatin1Char('/') + rel;
+                    if (sfi.isDir()) {
+                        relDirs.push_back(fullRel);
+                    } else if (sfi.isFile()) {
+                        const uint64_t sz = static_cast<uint64_t>(std::max<qint64>(0, sfi.size()));
+                        files.push_back({sfi.absoluteFilePath(), makeUniqueRel(fullRel), sz});
+                        totalBytes += sz;
+                    }
+                }
+            }
+        }
+
+        if (files.empty() && relDirs.empty()) {
+            emit transferFailed(QStringLiteral("Не найдено доступных файлов для отправки"));
+            m_isSending.store(false);
+            return;
+        }
+
+        QString cleanBundle = bundleName.trimmed();
+        if (cleanBundle.isEmpty()) cleanBundle = QStringLiteral("WinDrop_Bundle");
+
+        runFolderStream(targetIp, port, cleanBundle, relDirs, files, totalBytes, skippedSymlinks,
+                        senderName, recipientName, mode, senderDeviceId);
+        m_isSending.store(false);
+    });
+}
+
+void Client::runFolderStream(const QString &targetIp,
+                             int port,
+                             const QString &folderName,
+                             const std::vector<QString> &relDirs,
+                             const std::vector<FolderFileEntry> &files,
+                             uint64_t totalBytes,
+                             uint32_t skippedSymlinks,
+                             const QString &senderName,
+                             const QString &recipientName,
+                             TargetMode mode,
+                             const QString &senderDeviceId)
+{
         const uint64_t progressDenominator = std::max<uint64_t>(1, totalBytes);
         emit transferStarted(
             QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(files.size()),
@@ -433,7 +579,6 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
         socket.connectToHost(targetIp, static_cast<quint16>(port));
         if (!socket.waitForConnected(5000)) {
             emit transferFailed(QStringLiteral("Не удалось подключиться к %1:%2").arg(targetIp).arg(port));
-            m_isSending.store(false);
             return;
         }
         tuneHighSpeedSocket(socket);
@@ -452,7 +597,6 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
         const auto reqBytes = reqPkt.serialize();
         if (!sendAllSocket(socket, reqBytes.data(), reqBytes.size())) {
             emit transferFailed(QStringLiteral("Не удалось отправить запрос передачи каталога"));
-            m_isSending.store(false);
             return;
         }
 
@@ -460,12 +604,10 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
         if (!receiveExactSocket(socket, &respHdr, sizeof(respHdr)) ||
             respHdr.type != PacketType::FolderSendResponse) {
             emit transferFailed(QStringLiteral("Получатель не поддерживает или не ответил на передачу каталога"));
-            m_isSending.store(false);
             return;
         }
         if (respHdr.reserved == 0) {
             emit transferFailed(QStringLiteral("Получатель отклонил приём каталога"));
-            m_isSending.store(false);
             return;
         }
 
@@ -738,8 +880,6 @@ void Client::sendFolderAsync(const QString &targetIp, int port,
         if (socket.state() != QAbstractSocket::UnconnectedState) {
             socket.waitForDisconnected(1000);
         }
-        m_isSending.store(false);
-    });
 }
 
 void Client::sendMessageAsync(const QString &targetIp, int port,

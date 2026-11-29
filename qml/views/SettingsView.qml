@@ -109,14 +109,20 @@ Item {
         }
     }
 
-    ScrollView {
+    Flickable {
+        id: settingsScroll
         anchors.fill: parent
         clip: true
-        contentWidth: availableWidth
-        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        contentWidth: width
+        contentHeight: settingsRootCol.implicitHeight
+        ScrollBar.vertical: WinDropScrollBar {}
+        SmoothScrollHelper {
+            enablePressDelay: root.isCompact
+        }
 
         ColumnLayout {
-            width: parent.width
+            id: settingsRootCol
+            width: settingsScroll.width
             spacing: 14
 
             ColumnLayout {

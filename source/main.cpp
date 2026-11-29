@@ -8,6 +8,14 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QStringList>
+#include <QWindow>
+
+#ifdef Q_OS_WIN
+#include <QAction>
+#include <QApplication>
+#include <QMenu>
+#include <QSystemTrayIcon>
+#endif
 
 #include "appcontroller.h"
 
@@ -38,10 +46,16 @@ private:
 };
 
 int main(int argc, char *argv[]) {
+#ifdef Q_OS_WIN
+    QApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+#else
     QGuiApplication app(argc, argv);
+#endif
     app.setApplicationName(QStringLiteral("WinDrop"));
     app.setOrganizationName(QStringLiteral("WinDrop"));
-    app.setWindowIcon(QIcon(QStringLiteral(":/resources/icons/windrop_logo.svg")));
+    const QIcon appIcon(QStringLiteral(":/resources/icons/windrop_logo.svg"));
+    app.setWindowIcon(appIcon);
 
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -76,6 +90,68 @@ int main(int argc, char *argv[]) {
     engine.loadFromModule(
         QStringLiteral("WinDrop"),
         useMobileUi ? QStringLiteral("MobileMain") : QStringLiteral("Main"));
+
+#ifdef Q_OS_WIN
+    QSystemTrayIcon *trayIcon = nullptr;
+    if (!useMobileUi && QSystemTrayIcon::isSystemTrayAvailable()) {
+        trayIcon = new QSystemTrayIcon(appIcon, &app);
+        trayIcon->setToolTip(QStringLiteral("WinDrop — P2P мессенджер"));
+
+        auto *trayMenu = new QMenu();
+        auto *openAction = trayMenu->addAction(QStringLiteral("Открыть WinDrop"));
+        trayMenu->addSeparator();
+        auto *quitAction = trayMenu->addAction(QStringLiteral("Выход"));
+
+        auto restoreWindow = [&engine]() {
+            if (engine.rootObjects().isEmpty()) return;
+            if (auto *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
+                win->show();
+                win->setWindowStates(win->windowStates() & ~Qt::WindowMinimized);
+                win->raise();
+                win->requestActivate();
+            }
+        };
+
+        QObject::connect(openAction, &QAction::triggered, &app, restoreWindow);
+        QObject::connect(quitAction, &QAction::triggered, &app, [&app, trayIcon]() {
+            trayIcon->hide();
+            app.quit();
+        });
+        QObject::connect(trayIcon, &QSystemTrayIcon::activated, &app,
+                         [restoreWindow](QSystemTrayIcon::ActivationReason reason) {
+                             if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+                                 restoreWindow();
+                             }
+                         });
+        QObject::connect(trayIcon, &QSystemTrayIcon::messageClicked, &app, restoreWindow);
+
+        QObject::connect(&controller, &AppController::trayNotificationRequested, &app,
+                         [&engine, trayIcon](const QString &title, const QString &message) {
+                             bool isFocused = false;
+                             if (!engine.rootObjects().isEmpty()) {
+                                 if (auto *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
+                                     isFocused = win->isVisible() && win->isActive();
+                                 }
+                             }
+                             if (!isFocused) {
+                                 trayIcon->showMessage(title, message, QSystemTrayIcon::Information, 4000);
+                             }
+                         });
+
+        QObject::connect(&controller, &AppController::quitRequested, &app, [&app, trayIcon]() {
+            trayIcon->hide();
+            app.quit();
+        });
+
+        trayIcon->setContextMenu(trayMenu);
+        trayIcon->show();
+    } else {
+        app.setQuitOnLastWindowClosed(true);
+        QObject::connect(&controller, &AppController::quitRequested, &app, &QCoreApplication::quit);
+    }
+#else
+    QObject::connect(&controller, &AppController::quitRequested, &app, &QCoreApplication::quit);
+#endif
 
     return app.exec();
 }

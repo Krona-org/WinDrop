@@ -33,22 +33,27 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Locale;
 
 public class WinDropActivity extends QtActivity {
     private static final String FILE_PROVIDER_AUTHORITY = "org.windrop.app.fileprovider";
     private static WinDropActivity sInstance;
+    private static String[] sPendingSharePaths = null;
+    private static String sPendingShareText = "";
     private WifiManager.MulticastLock multicastLock;
     private ViewTreeObserver.OnGlobalLayoutListener keyboardLayoutListener;
     private int lastReportedKbDp = -1;
 
     private static native boolean nativeHandleBack();
     private static native void nativeSetKeyboardHeight(int heightDp);
+    private static native void nativeOnShareReceived(String[] filePaths, String sharedText);
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         sInstance = this;
+        handleIncomingShareIntent(getIntent());
 
         // Тёмный цвет статус-бара и неинвазивное отслеживание высоты клавиатуры
         try {
@@ -120,6 +125,81 @@ public class WinDropActivity extends QtActivity {
                 multicastLock.setReferenceCounted(true);
                 multicastLock.acquire();
             }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingShareIntent(intent);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void handleIncomingShareIntent(final Intent intent) {
+        if (intent == null) return;
+        final String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            return;
+        }
+
+        final String extraText = intent.getStringExtra(Intent.EXTRA_TEXT);
+        final ArrayList<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(action)) {
+            Uri single = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (single != null) uris.add(single);
+        } else {
+            ArrayList<Uri> multi = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (multi != null) uris.addAll(multi);
+        }
+
+        if (uris.isEmpty() && (extraText == null || extraText.trim().isEmpty())) {
+            return;
+        }
+
+        // Копируем content:// URI в кэш в фоновом потоке, чтобы не блокировать UI при получении больших фото/видео
+        new Thread(() -> {
+            ArrayList<String> copied = new ArrayList<>();
+            for (Uri u : uris) {
+                if (u == null) continue;
+                String p = copyContentUriToOutgoing(u.toString());
+                if (p != null && !p.isEmpty()) {
+                    copied.add(p);
+                }
+            }
+            String text = (extraText != null) ? extraText : "";
+            String[] pathArr = copied.toArray(new String[0]);
+            if (pathArr.length == 0 && text.trim().isEmpty()) {
+                return;
+            }
+            synchronized (WinDropActivity.class) {
+                sPendingSharePaths = pathArr;
+                sPendingShareText = text;
+            }
+            dispatchPendingShareIfAny();
+        }).start();
+    }
+
+    public static void dispatchPendingShareIfAny() {
+        String[] paths;
+        String text;
+        synchronized (WinDropActivity.class) {
+            if ((sPendingSharePaths == null || sPendingSharePaths.length == 0)
+                    && (sPendingShareText == null || sPendingShareText.isEmpty())) {
+                return;
+            }
+            paths = (sPendingSharePaths != null) ? sPendingSharePaths : new String[0];
+            text = (sPendingShareText != null) ? sPendingShareText : "";
+        }
+        try {
+            nativeOnShareReceived(paths, text);
+            synchronized (WinDropActivity.class) {
+                sPendingSharePaths = null;
+                sPendingShareText = "";
+            }
+        } catch (UnsatisfiedLinkError ignored) {
+            // C++ ещё не инициализирован — AppController вызовет dispatchPendingShareIfAny() в конструкторе
         } catch (Exception ignored) {
         }
     }

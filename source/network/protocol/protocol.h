@@ -89,6 +89,10 @@ struct ChunkHeader {
     uint32_t chunkSize = 0;
 };
 
+struct FileSendResponsePayload {
+    uint64_t resumeOffset = 0;      // 0 = передача с начала; >0 = докачка с указанного смещения (.wdpart)
+};
+
 struct TextMessagePayload {
     char sender[128] = {0};         // UTF-8
     char recipient[128] = {0};      // UTF-8
