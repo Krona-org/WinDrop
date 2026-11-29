@@ -1064,7 +1064,7 @@ Item {
                                     color: Theme.textBright
                                     wrapMode: Text.Wrap
                                     Layout.maximumWidth: msgRow.maxBubbleWidth - 24
-                                    onLinkActivated: function(link) {
+                                    onLinkActivated: function (link) {
                                         appController.openExternalLink(link);
                                     }
 
@@ -1288,7 +1288,7 @@ Item {
                             font.pixelSize: 13
                             clip: true
 
-                            Keys.onPressed: function(event) {
+                            Keys.onPressed: function (event) {
                                 if (event.matches(StandardKey.Paste)) {
                                     if (appController.pasteImageFromClipboard()) {
                                         event.accepted = true;
@@ -1300,7 +1300,7 @@ Item {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат (Ctrl+V для скриншота)..." : (appController.activeChatIsGroup ? ("Написать в группу «" + appController.activeChatTitle + "»...") : ("Написать " + appController.activeChatTitle + " (Ctrl+V — скриншот)..."))
+                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат..." : (appController.activeChatIsGroup ? ("Написать в группу" + appController.activeChatTitle + "...") : ("Написать " + appController.activeChatTitle + "..."))
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 color: Theme.textMuted
