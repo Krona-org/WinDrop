@@ -10,34 +10,40 @@
 
 #include "localsendmodels.h"
 
+/*
+ * discovery.h объявляет сервис DiscoveryService, который отвечает за
+ * автоматическое обнаружение других устройств WinDrop в локальной сети по UDP
+ * (порт 8088).
+ */
+
 namespace WinDrop::Net {
 
+/// @brief Порт для обнаружения себе подобных
 constexpr int DISCOVERY_PORT = 8088;
 
+/// @brief Сервис обнаружения устройств в ЛВС
 class DiscoveryService : public QObject {
     Q_OBJECT
 
-public:
+  public:
     explicit DiscoveryService(QObject *parent = nullptr);
-    ~DiscoveryService() override;
 
-    void start(const QString &deviceAlias,
-               const QString &myIp,
-               int myPort,
-               const QString &myDeviceId = {},
-               const QByteArray &myPublicKey = {},
-               const QByteArray &myPrivateKey = {});
+    ~DiscoveryService() override;
+    /// @brief
+    void start(const QString &deviceAlias, const QString &myIp, int myPort, const QString &myDeviceId = {},
+               const QByteArray &myPublicKey = {}, const QByteArray &myPrivateKey = {});
+
     void stop();
     void sendBeaconNow();
 
-signals:
+  signals:
     void devicesUpdated(const std::vector<DeviceItem> &devices);
 
-private slots:
+  private slots:
     void onReadyRead();
     void onPruneExpired();
 
-private:
+  private:
     bool m_running = false;
     QString m_deviceAlias;
     QString m_myIp;
