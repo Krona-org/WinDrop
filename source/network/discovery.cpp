@@ -13,10 +13,14 @@ DiscoveryService::DiscoveryService(QObject *parent) : QObject(parent) {
     m_socket = new QUdpSocket(this); ///< Устанавляваем сокет на  UDP соединнение
     connect(m_socket, &QUdpSocket::readyRead, this, &DiscoveryService::onReadyRead);
 
+    /// @details Каждые 2 секунды отправляет по UDP покет с данными нашего устройства,
+    //  чтобы другие устройства в сети знали что мы онлайн
     m_beaconTimer = new QTimer(this);
-    m_beaconTimer->setInterval(2000);
+    m_beaconTimer->setInterval(2000); ///< устанавливаем интервал отправки в 2 секунды
     connect(m_beaconTimer, &QTimer::timeout, this, &DiscoveryService::sendBeaconNow);
 
+    /// @details Каждые 2 секунды проверяет карту m_nodes и удаляет устройства,
+    //  от которых не приходило маяков дольше 7 секунд
     m_pruneTimer = new QTimer(this);
     m_pruneTimer->setInterval(2000);
     connect(m_pruneTimer, &QTimer::timeout, this, &DiscoveryService::onPruneExpired);

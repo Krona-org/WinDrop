@@ -26,10 +26,15 @@ class DiscoveryService : public QObject {
     Q_OBJECT
 
   public:
+    /// @brief Базовый конструктор, который заапускает таймер сигналов обнаружения устройства
     explicit DiscoveryService(QObject *parent = nullptr);
 
     ~DiscoveryService() override;
-    /// @brief
+
+    /// @brief Метод, который запускает сервис обнаружения
+    /// @details Привязывает UDP-сокет к порту DISCOVERY_PORT, запускает таймеры рассылки маяков и
+    /// очистки устаревших узлов, а так же сразу отправляет первый маяк
+    /// @param deviceAlias description
     void start(const QString &deviceAlias, const QString &myIp, int myPort, const QString &myDeviceId = {},
                const QByteArray &myPublicKey = {}, const QByteArray &myPrivateKey = {});
 
