@@ -325,12 +325,28 @@ ApplicationWindow {
                 Layout.fillHeight: true
 
                 Image {
+                    id: mobileLightboxImg
                     anchors.fill: parent
                     source: win.lightboxSource
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
-                    cache: false
+                    cache: true
                     smooth: true
+                    sourceSize.width: 1920
+                    sourceSize.height: 1920
+                    opacity: status === Image.Ready ? 1 : 0
+                    Behavior on opacity {
+                        NumberAnimation { duration: 120 }
+                    }
+                }
+
+                Text {
+                    visible: mobileLightboxImg.status === Image.Loading
+                    anchors.centerIn: parent
+                    text: "Загрузка..."
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 13
+                    color: Theme.textMuted
                 }
             }
         }
@@ -461,7 +477,7 @@ ApplicationWindow {
 
     GlassDialog {
         id: aboutDialog; titleText: "О WinDrop"; primaryText: "Закрыть"; showSecondary: false
-        Text { text: "WinDrop v2.2.3 (Release • build 11 • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с превью изображений, системным «Поделиться → WinDrop», докачкой файлов (.wdpart), параллельным приёмом, ответами и ссылками, потоковой передачей каталогов (SHA-256) и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        Text { text: "WinDrop v2.2.6 (Release • build 14 • Qt 6 QML • Windows & Android)\n\nДецентрализованный P2P-мессенджер с превью изображений и коллажами фото (JPEG/PNG/WebP/HEIC), системным «Поделиться → WinDrop», докачкой файлов (.wdpart), параллельным приёмом, ответами и ссылками, потоковой передачей каталогов (SHA-256) и аудитом."; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     }
 
     // Встроенный проводник принятого каталога (Android / Mobile)

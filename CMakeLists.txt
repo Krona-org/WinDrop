@@ -59,6 +59,7 @@ qt_add_qml_module(WinDrop
         qml/components/AuditLogDialog.qml
         qml/components/SmoothScrollHelper.qml
         qml/components/WinDropScrollBar.qml
+        qml/components/PhotoAlbumGrid.qml
         qml/views/AuthView.qml
         qml/views/ReceiveView.qml
         qml/views/SendView.qml
@@ -100,7 +101,7 @@ if(NOT MSVC)
 endif()
 
 if(WIN32)
-    target_link_libraries(WinDrop PRIVATE Qt6::Widgets)
+    target_link_libraries(WinDrop PRIVATE Qt6::Widgets windowscodecs ole32)
     set_target_properties(WinDrop PROPERTIES
         WIN32_EXECUTABLE TRUE
     )

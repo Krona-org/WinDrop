@@ -649,4 +649,38 @@ public class WinDropActivity extends QtActivity {
             return false;
         }
     }
+
+    /**
+     * Декодирует WebP / HEIC / AVIF / переименованные .jpg через нативный Android BitmapFactory
+     * в PNG-байты для отображения в QML Image (UniversalImageProvider).
+     */
+    public static byte[] decodeImageToPngBytes(String filePath, int maxDim) {
+        if (filePath == null || filePath.isEmpty()) return null;
+        try {
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(filePath, opts);
+            int w = opts.outWidth;
+            int h = opts.outHeight;
+            if (w <= 0 || h <= 0) return null;
+
+            int sample = 1;
+            int targetMax = maxDim > 0 ? maxDim : 1600;
+            while ((w / sample) > targetMax * 2 || (h / sample) > targetMax * 2) {
+                sample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeFile(filePath, opts);
+            if (bmp == null) return null;
+
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, baos);
+            bmp.recycle();
+            return baos.toByteArray();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 }

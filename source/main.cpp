@@ -18,13 +18,14 @@
 #endif
 
 #include "appcontroller.h"
+#include "universalimageprovider.h"
 
 class AndroidBackKeyFilter : public QObject {
-public:
+  public:
     explicit AndroidBackKeyFilter(AppController *controller, QObject *parent = nullptr)
         : QObject(parent), m_controller(controller) {}
 
-protected:
+  protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
         if (m_controller && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
             auto *ke = static_cast<QKeyEvent *>(event);
@@ -41,7 +42,7 @@ protected:
         return QObject::eventFilter(watched, event);
     }
 
-private:
+  private:
     AppController *m_controller = nullptr;
 };
 
@@ -74,11 +75,11 @@ int main(int argc, char *argv[]) {
     app.installEventFilter(&backFilter);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("preview"), new UniversalImageProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);
 
     QObject::connect(
-        &engine, &QQmlApplicationEngine::objectCreationFailed,
-        &app, []() { QCoreApplication::exit(-1); },
+        &engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); },
         Qt::QueuedConnection);
 
 #ifdef Q_OS_ANDROID
@@ -87,9 +88,8 @@ int main(int argc, char *argv[]) {
     const bool useMobileUi = app.arguments().contains(QStringLiteral("--mobile"));
 #endif
 
-    engine.loadFromModule(
-        QStringLiteral("WinDrop"),
-        useMobileUi ? QStringLiteral("MobileMain") : QStringLiteral("Main"));
+    engine.loadFromModule(QStringLiteral("WinDrop"),
+                          useMobileUi ? QStringLiteral("MobileMain") : QStringLiteral("Main"));
 
 #ifdef Q_OS_WIN
     QSystemTrayIcon *trayIcon = nullptr;
@@ -103,7 +103,8 @@ int main(int argc, char *argv[]) {
         auto *quitAction = trayMenu->addAction(QStringLiteral("Выход"));
 
         auto restoreWindow = [&engine]() {
-            if (engine.rootObjects().isEmpty()) return;
+            if (engine.rootObjects().isEmpty())
+                return;
             if (auto *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
                 win->show();
                 win->setWindowStates(win->windowStates() & ~Qt::WindowMinimized);

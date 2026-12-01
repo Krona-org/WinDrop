@@ -488,12 +488,28 @@ ApplicationWindow {
                     Layout.fillHeight: true
 
                     Image {
+                        id: desktopLightboxImg
                         anchors.fill: parent
                         source: win.lightboxSource
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
-                        cache: false
+                        cache: true
                         smooth: true
+                        sourceSize.width: 1920
+                        sourceSize.height: 1920
+                        opacity: status === Image.Ready ? 1 : 0
+                        Behavior on opacity {
+                            NumberAnimation { duration: 120 }
+                        }
+                    }
+
+                    Text {
+                        visible: desktopLightboxImg.status === Image.Loading
+                        anchors.centerIn: parent
+                        text: "Загрузка..."
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        color: Theme.textMuted
                     }
                 }
             }
