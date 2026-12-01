@@ -19,8 +19,42 @@ Item {
     property string replyAuthor: ""
     property string replySnippet: ""
     readonly property bool hasReply: replyAuthor.length > 0 && replySnippet.length > 0
+    property var selectedIds: []
+    readonly property bool selectionMode: selectedIds.length > 0
     readonly property string _chatWatch: appController.activeChatId
-    on_ChatWatchChanged: clearReply()
+    on_ChatWatchChanged: {
+        clearReply()
+        clearSelectedMessages()
+    }
+    onInConversationChanged: {
+        if (!inConversation) clearSelectedMessages()
+    }
+
+    function toggleMessageSelected(msgId) {
+        if (!msgId) return
+        var next = selectedIds.slice()
+        var idx = next.indexOf(msgId)
+        if (idx >= 0) next.splice(idx, 1)
+        else next.push(msgId)
+        selectedIds = next
+    }
+
+    function clearSelectedMessages() {
+        if (selectedIds.length > 0) selectedIds = []
+    }
+
+    function deleteSelectedMessages() {
+        if (selectedIds.length === 0) return
+        var toDelete = selectedIds.slice()
+        selectedIds = []
+        appController.deleteMessages(toDelete)
+    }
+
+    function copySelectedMessages() {
+        if (selectedIds.length === 0) return
+        appController.copyMessagesByIds(selectedIds)
+        selectedIds = []
+    }
 
     function hasReplyHeader(txt) {
         return txt && txt.indexOf("↩ ") === 0 && txt.indexOf("\n") > 0
@@ -74,6 +108,7 @@ Item {
 
     Menu {
         id: mContextMenu
+        property string targetMessageId: ""
         property string targetContent: ""
         property string targetSender: ""
         property bool targetIsFile: false
@@ -106,6 +141,11 @@ Item {
         }
 
         MenuItem {
+            text: "✓ Выделить"
+            onTriggered: root.toggleMessageSelected(mContextMenu.targetMessageId)
+        }
+
+        MenuItem {
             text: "↩ Ответить"
             onTriggered: root.startReply(mContextMenu.targetIsOutgoing ? appController.deviceAlias : mContextMenu.targetSender, mContextMenu.targetContent)
         }
@@ -125,6 +165,14 @@ Item {
             contentItem: Rectangle {
                 implicitHeight: 1
                 color: Theme.glassBorderSubtle
+            }
+        }
+
+        MenuItem {
+            text: "Удалить сообщение"
+            onTriggered: {
+                if (mContextMenu.targetMessageId.length > 0)
+                    appController.deleteMessages([mContextMenu.targetMessageId])
             }
         }
 
@@ -431,6 +479,7 @@ Item {
             }
 
             RowLayout {
+                visible: !root.selectionMode
                 anchors.fill: parent
                 anchors.leftMargin: 10; anchors.rightMargin: 12
                 spacing: 8
@@ -485,6 +534,47 @@ Item {
                     onClicked: root.openSafetyCodeRequested()
                 }
             }
+
+            // Панель действий при выделении сообщений
+            RowLayout {
+                visible: root.selectionMode
+                anchors.fill: parent
+                anchors.leftMargin: 10; anchors.rightMargin: 12
+                spacing: 8
+
+                IconActionButton {
+                    implicitWidth: 36; implicitHeight: 36; iconSize: 15
+                    iconSource: "qrc:/resources/icons/close.svg"
+                    onClicked: root.clearSelectedMessages()
+                }
+
+                Text {
+                    text: "Выбрано: " + root.selectedIds.length
+                    font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.textBright
+                    Layout.fillWidth: true
+                }
+
+                Rectangle {
+                    implicitWidth: mCopySelTxt.implicitWidth + 20; implicitHeight: 34; radius: 17
+                    color: Qt.rgba(1, 1, 1, 0.08); border.width: 1; border.color: Theme.glassBorder
+                    Text {
+                        id: mCopySelTxt; anchors.centerIn: parent; text: "Копир."
+                        font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Medium; color: Theme.textBright
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.copySelectedMessages() }
+                }
+
+                Rectangle {
+                    implicitWidth: mDelSelRow.implicitWidth + 20; implicitHeight: 34; radius: 17
+                    color: Qt.rgba(232/255, 93/255, 74/255, 0.24); border.width: 1; border.color: Qt.rgba(232/255, 93/255, 74/255, 0.55)
+                    RowLayout {
+                        id: mDelSelRow; anchors.centerIn: parent; spacing: 5
+                        Image { Layout.preferredWidth: 14; Layout.preferredHeight: 14; source: "qrc:/resources/icons/trash.svg"; sourceSize: Qt.size(28, 28); fillMode: Image.PreserveAspectFit }
+                        Text { text: "" + root.selectedIds.length; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; color: "#FF9A8B" }
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: root.deleteSelectedMessages() }
+                }
+            }
         }
 
         TransferCard {
@@ -497,6 +587,7 @@ Item {
             Layout.fillWidth: true; Layout.fillHeight: true
             leftMargin: 12; rightMargin: 12; topMargin: 10; bottomMargin: 8
             clip: true; spacing: 5
+            cacheBuffer: 2400
             model: appController.messageModel
             ScrollBar.vertical: WinDropScrollBar {}
             SmoothScrollHelper {
@@ -518,9 +609,12 @@ Item {
                 width: mobileMsgList.width - 24
                 height: mBubble.height
 
+                readonly property bool isSelected: root.selectedIds.indexOf(model.messageId) >= 0
                 readonly property real maxW: Math.min(310, width * 0.80)
                 readonly property bool showSender: !model.isOutgoing && (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
                 readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && appController.isImagePath(model.filePath, model.content)
+                readonly property var albumData: (model.isFile && !isImageFile && model.filePath.length > 0) ? appController.albumPreviewInfo(model.filePath) : ({ count: 0, paths: [], names: [] })
+                readonly property bool isPhotoAlbum: albumData && albumData.count >= 2
                 readonly property bool hasReplyQuote: !model.isFile && root.hasReplyHeader(model.content)
                 readonly property string displayBody: hasReplyQuote ? root.replyBodyText(model.content) : model.content
                 readonly property bool hasLink: !model.isFile && root.hasHttpLink(displayBody)
@@ -531,10 +625,39 @@ Item {
 
                 TextMetrics { id: mMetrics; font.family: Theme.fontFamily; font.pixelSize: 14; text: model.content }
 
+                // Подсветка выделенной строки сообщения
+                Rectangle {
+                    visible: mRow.isSelected
+                    anchors.fill: parent
+                    anchors.leftMargin: -6; anchors.rightMargin: -6
+                    anchors.topMargin: -2; anchors.bottomMargin: -2
+                    radius: 10
+                    color: Qt.rgba(245/255, 166/255, 68/255, 0.16)
+                    border.width: 1; border.color: Qt.rgba(245/255, 166/255, 68/255, 0.32)
+                }
+
+                // Чекбокс слева в режиме выделения
+                Rectangle {
+                    visible: root.selectionMode
+                    width: 22; height: 22; radius: 11
+                    anchors.left: parent.left; anchors.leftMargin: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: mRow.isSelected ? Theme.accentOrange : Qt.rgba(1, 1, 1, 0.06)
+                    border.width: 1.5
+                    border.color: mRow.isSelected ? Theme.accentGold : Theme.glassBorderHover
+
+                    Text {
+                        visible: mRow.isSelected
+                        anchors.centerIn: parent; text: "✓"
+                        font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.Bold; color: "#241407"
+                    }
+                }
+
                 Rectangle {
                     id: mBubble
                     anchors.right: model.isOutgoing ? parent.right : undefined
                     anchors.left: model.isOutgoing ? undefined : parent.left
+                    anchors.leftMargin: (!model.isOutgoing && root.selectionMode) ? 30 : 0
                     topLeftRadius: 16; topRightRadius: 16
                     bottomLeftRadius: model.isOutgoing ? 16 : 4
                     bottomRightRadius: model.isOutgoing ? 4 : 16
@@ -561,6 +684,7 @@ Item {
                             }
                         }
                         onPressAndHold: {
+                            mContextMenu.targetMessageId = model.messageId
                             mContextMenu.targetContent = model.content
                             mContextMenu.targetSender = model.senderName
                             mContextMenu.targetIsFile = model.isFile
@@ -612,8 +736,20 @@ Item {
                                     source: mRow.isImageFile ? appController.imagePreviewUrl(model.filePath) : ""
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
+                                    cache: true
                                     smooth: true
                                     sourceSize.width: 480
+                                    opacity: status === Image.Ready ? 1 : 0
+                                    Behavior on opacity {
+                                        NumberAnimation { duration: 120 }
+                                    }
+                                }
+
+                                Text {
+                                    visible: mPreviewImg.status === Image.Error
+                                    anchors.centerIn: parent
+                                    text: "Не удалось загрузить превью"
+                                    font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textMuted
                                 }
                             }
 
@@ -624,16 +760,39 @@ Item {
                             }
                         }
 
+                        // Коллаж пачки фотографий (2 / 3 / 4+ фото с бейджем "+N")
+                        ColumnLayout {
+                            visible: mRow.isPhotoAlbum
+                            spacing: 4
+
+                            PhotoAlbumGrid {
+                                albumInfo: mRow.albumData
+                                gridWidth: Math.min(246, mRow.maxW - 24)
+                                Layout.preferredWidth: gridWidth
+                                Layout.preferredHeight: implicitHeight
+                                onPhotoClicked: function(filePath, fileName) {
+                                    root.openImagePreviewRequested(filePath, fileName)
+                                }
+                                onOpenAllClicked: appController.openChatFile(model.filePath, model.content)
+                            }
+
+                            Text {
+                                text: model.content + (model.extraInfo.length > 0 ? (" • " + model.extraInfo) : "")
+                                font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.accentGold
+                                elide: Text.ElideMiddle; Layout.maximumWidth: Math.min(246, mRow.maxW - 24)
+                            }
+                        }
+
                         // Обычный файл / папка
                         Text {
-                            visible: model.isFile && !mRow.isImageFile
+                            visible: model.isFile && !mRow.isImageFile && !mRow.isPhotoAlbum
                             text: "📎 " + model.content + " (" + model.extraInfo + (model.isOutgoing && !model.isDelivered ? ", ждёт сеть" : "") + ")"
                             font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textBright
                             wrapMode: Text.Wrap; Layout.maximumWidth: mRow.maxW - 24
                         }
 
                         Text {
-                            visible: model.isFile && !mRow.isImageFile && model.filePath.length > 0
+                            visible: model.isFile && !mRow.isImageFile && !mRow.isPhotoAlbum && model.filePath.length > 0
                             text: "Нажмите, чтобы открыть"
                             font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.accentGold
                         }
@@ -683,6 +842,14 @@ Item {
                             Image { visible: model.isOutgoing && !model.isDelivered; Layout.preferredWidth: 12; Layout.preferredHeight: 12; source: "qrc:/resources/icons/history.svg"; sourceSize: Qt.size(24, 24); fillMode: Image.PreserveAspectFit; opacity: 0.75 }
                         }
                     }
+                }
+
+                // В режиме выделения тап по любой точке строки переключает выбор
+                MouseArea {
+                    visible: root.selectionMode
+                    anchors.fill: parent
+                    z: 20
+                    onClicked: root.toggleMessageSelected(model.messageId)
                 }
             }
         }

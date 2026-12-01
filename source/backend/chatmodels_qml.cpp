@@ -609,6 +609,22 @@ void MessageListModel::markDelivered(const QString &messageId) {
     }
 }
 
+void MessageListModel::removeMessages(const QSet<QString> &messageIds) {
+    if (messageIds.isEmpty() || m_messages.empty()) return;
+    bool removedAny = false;
+    for (int i = static_cast<int>(m_messages.size()) - 1; i >= 0; --i) {
+        if (messageIds.contains(m_messages[static_cast<size_t>(i)].id)) {
+            beginRemoveRows(QModelIndex(), i, i);
+            m_messages.erase(m_messages.begin() + i);
+            endRemoveRows();
+            removedAny = true;
+        }
+    }
+    if (removedAny) {
+        emit countChanged();
+    }
+}
+
 void MessageListModel::clear() {
     beginResetModel();
     m_messages.clear();

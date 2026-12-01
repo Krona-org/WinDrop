@@ -209,11 +209,14 @@ class AppController : public QObject {
     Q_INVOKABLE void openChatFile(const QString &filePath, const QString &fileName = {});
     Q_INVOKABLE bool isImagePath(const QString &filePath, const QString &fileName = {}) const;
     Q_INVOKABLE QUrl imagePreviewUrl(const QString &filePath) const;
+    Q_INVOKABLE QVariantMap albumPreviewInfo(const QString &filePath) const;
     Q_INVOKABLE bool pasteImageFromClipboard();
     Q_INVOKABLE void sendClipboardNow();
     Q_INVOKABLE void copyTextToClipboard(const QString &text);
     Q_INVOKABLE void openExternalLink(const QString &url);
     Q_INVOKABLE void clearActiveChatHistory();
+    Q_INVOKABLE void deleteMessages(const QStringList &messageIds);
+    Q_INVOKABLE void copyMessagesByIds(const QStringList &messageIds);
     Q_INVOKABLE void requestQuitApp();
     Q_INVOKABLE QVariantList listFolderEntries(const QString &dirPath) const;
     Q_INVOKABLE QString parentFolderPath(const QString &currentPath, const QString &rootPath) const;
@@ -388,4 +391,5 @@ class AppController : public QObject {
     QString m_incomingFileName;
     QString m_incomingFileSize;
     QString m_incomingSender;
+    mutable QHash<QString, QVariantMap> m_albumCache;
 };

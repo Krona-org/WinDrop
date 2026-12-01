@@ -1133,20 +1133,91 @@ bool AppController::isImagePath(const QString &filePath, const QString &fileName
     const QString target = !fileName.isEmpty() ? fileName : filePath;
     if (target.isEmpty() || target.startsWith(QStringLiteral("📁"))) return false;
     const QString ext = QFileInfo(target).suffix().toLower();
-    return ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
-           ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
-           ext == QStringLiteral("gif") || ext == QStringLiteral("bmp");
+    const bool extOk = (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
+                        ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
+                        ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
+    if (!extOk) return false;
+    if (filePath.isEmpty()) return false;
+    if (filePath.startsWith(QStringLiteral("content://"))) return true;
+    const QString localPath = filePath.startsWith(QStringLiteral("file://"))
+        ? QUrl(filePath).toLocalFile()
+        : filePath;
+    const QFileInfo fi(localPath);
+    return fi.exists() && fi.isFile() && fi.size() > 0;
 }
 
 QUrl AppController::imagePreviewUrl(const QString &filePath) const {
     if (filePath.isEmpty()) return {};
-    if (QFileInfo::exists(filePath)) {
-        return QUrl::fromLocalFile(filePath);
-    }
-    if (filePath.startsWith(QStringLiteral("content://")) || filePath.startsWith(QStringLiteral("file://"))) {
+    if (filePath.startsWith(QStringLiteral("content://"))) {
         return QUrl(filePath);
     }
+    const QString localPath = filePath.startsWith(QStringLiteral("file://"))
+        ? QUrl(filePath).toLocalFile()
+        : filePath;
+    if (QFileInfo::exists(localPath)) {
+        return QUrl(QStringLiteral("image://preview/") + QString::fromLatin1(localPath.toUtf8().toPercentEncoding()));
+    }
     return {};
+}
+
+QVariantMap AppController::albumPreviewInfo(const QString &filePath) const {
+    if (filePath.isEmpty()) {
+        return {};
+    }
+    const auto cachedIt = m_albumCache.constFind(filePath);
+    if (cachedIt != m_albumCache.constEnd()) {
+        return cachedIt.value();
+    }
+
+    QVariantMap res;
+    QStringList previewPaths;
+    QStringList previewNames;
+    int totalImages = 0;
+
+    auto isImgExt = [](const QString &name) {
+        const QString ext = QFileInfo(name).suffix().toLower();
+        return ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
+               ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
+               ext == QStringLiteral("gif") || ext == QStringLiteral("bmp");
+    };
+
+    if (filePath.startsWith(QStringLiteral("bundle::"))) {
+        const QStringList items = filePath.mid(8).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &p : items) {
+            const QFileInfo fi(p);
+            if (fi.exists() && fi.isFile() && fi.size() > 0 && isImgExt(fi.fileName())) {
+                ++totalImages;
+                if (previewPaths.size() < 4) {
+                    previewPaths.push_back(fi.absoluteFilePath());
+                    previewNames.push_back(fi.fileName());
+                }
+            }
+        }
+    } else if (!filePath.isEmpty()) {
+        const QFileInfo rootFi(filePath);
+        if (rootFi.exists() && rootFi.isDir()) {
+            QDir dir(rootFi.absoluteFilePath());
+            const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
+            for (const QFileInfo &fi : entries) {
+                if (fi.size() > 0 && isImgExt(fi.fileName())) {
+                    ++totalImages;
+                    if (previewPaths.size() < 4) {
+                        previewPaths.push_back(fi.absoluteFilePath());
+                        previewNames.push_back(fi.fileName());
+                    }
+                }
+            }
+        }
+    }
+
+    res.insert(QStringLiteral("count"), totalImages);
+    res.insert(QStringLiteral("paths"), previewPaths);
+    res.insert(QStringLiteral("names"), previewNames);
+    if (m_albumCache.size() > 256) {
+        m_albumCache.clear();
+    }
+    m_albumCache.insert(filePath, res);
+    return res;
 }
 
 bool AppController::pasteImageFromClipboard() {
@@ -1205,6 +1276,56 @@ void AppController::clearActiveChatHistory() {
     m_chatModel->updateLastMessage(m_activeChatId, QStringLiteral("История очищена"), QString(), false);
     persistFriendsToVault();
     emit activeChatChanged();
+}
+
+void AppController::deleteMessages(const QStringList &messageIds) {
+    if (m_activeChatId.isEmpty() || messageIds.isEmpty()) return;
+
+    QSet<QString> idSet;
+    idSet.reserve(messageIds.size());
+    for (const QString &id : messageIds) {
+        if (!id.isEmpty()) idSet.insert(id);
+    }
+    if (idSet.isEmpty()) return;
+
+    auto &history = m_chatHistory[m_activeChatId];
+    const auto oldSize = history.size();
+    history.erase(
+        std::remove_if(history.begin(), history.end(),
+                       [&](const MessageItem &m) { return idSet.contains(m.id); }),
+        history.end());
+
+    if (history.size() == oldSize) return;
+
+    m_messageModel->removeMessages(idSet);
+
+    if (history.empty()) {
+        m_chatModel->updateLastMessage(m_activeChatId, QStringLiteral("Нет сообщений"), QString(), false);
+    } else {
+        const auto &last = history.back();
+        const QString preview = (last.type == MessageType::File)
+            ? QStringLiteral("📎 %1").arg(last.content)
+            : last.content;
+        m_chatModel->updateLastMessage(m_activeChatId, preview, last.time, false);
+    }
+
+    persistFriendsToVault();
+}
+
+void AppController::copyMessagesByIds(const QStringList &messageIds) {
+    if (m_activeChatId.isEmpty() || messageIds.isEmpty()) return;
+
+    QSet<QString> idSet(messageIds.begin(), messageIds.end());
+    const auto &history = m_chatHistory.value(m_activeChatId);
+    QStringList lines;
+    for (const auto &m : history) {
+        if (idSet.contains(m.id) && !m.content.isEmpty()) {
+            lines.push_back(m.content);
+        }
+    }
+    if (!lines.isEmpty()) {
+        copyTextToClipboard(lines.join(QStringLiteral("\n")));
+    }
 }
 
 void AppController::requestQuitApp() {
@@ -1466,7 +1587,7 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
     msg.extraInfo = totalSize > 0
         ? QStringLiteral("%1 • каталог SHA-256").arg(formatSize(totalSize))
         : QStringLiteral("Каталог • SHA-256");
-    msg.filePath = QFileInfo(resolvedPaths.first()).absolutePath();
+    msg.filePath = QStringLiteral("bundle::") + resolvedPaths.join(QLatin1Char('\n'));
     msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
     msg.isDelivered = false;
 
@@ -1580,6 +1701,18 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
             QStringLiteral("Открытие файла"),
             QStringLiteral("Путь к файлу недоступен (возможно, он был получен в предыдущей версии)."),
             false);
+        return;
+    }
+
+    if (filePath.startsWith(QStringLiteral("bundle::"))) {
+        const QStringList items = filePath.mid(8).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        if (!items.isEmpty()) {
+            const QString parentDir = QFileInfo(items.first()).absolutePath();
+            if (QFileInfo::exists(parentDir)) {
+                openChatFile(parentDir, fileName);
+                return;
+            }
+        }
         return;
     }
 

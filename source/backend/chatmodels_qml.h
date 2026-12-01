@@ -2,6 +2,7 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
+#include <QSet>
 #include <QString>
 #include <vector>
 
@@ -127,6 +128,7 @@ public:
     void setMessages(const std::vector<MessageItem> &messages);
     void appendMessage(const MessageItem &message);
     void markDelivered(const QString &messageId);
+    void removeMessages(const QSet<QString> &messageIds);
     void clear();
 
 signals:
