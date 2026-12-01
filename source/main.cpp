@@ -13,8 +13,14 @@
 #ifdef Q_OS_WIN
 #include <QAction>
 #include <QApplication>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMenu>
 #include <QSystemTrayIcon>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #endif
 
 #include "appcontroller.h"
@@ -48,6 +54,23 @@ class AndroidBackKeyFilter : public QObject {
 
 int main(int argc, char *argv[]) {
 #ifdef Q_OS_WIN
+    const QString singleInstanceKey = QStringLiteral("WinDrop_SingleInstance_IPC");
+    HANDLE instanceMutex = CreateMutexW(nullptr, FALSE, L"Local\\WinDrop_SingleInstance_Mutex");
+    if (instanceMutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        // Разрешаем уже запущенному окну WinDrop выйти на передний план и отправляем команду активации
+        AllowSetForegroundWindow(ASFW_ANY);
+        QLocalSocket socket;
+        socket.connectToServer(singleInstanceKey, QIODevice::WriteOnly);
+        if (socket.waitForConnected(400)) {
+            socket.write("ACTIVATE\n");
+            socket.flush();
+            socket.waitForBytesWritten(300);
+            socket.disconnectFromServer();
+        }
+        CloseHandle(instanceMutex);
+        return 0;
+    }
+
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
 #else
@@ -92,6 +115,33 @@ int main(int argc, char *argv[]) {
                           useMobileUi ? QStringLiteral("MobileMain") : QStringLiteral("Main"));
 
 #ifdef Q_OS_WIN
+    auto restoreWindow = [&engine]() {
+        if (engine.rootObjects().isEmpty())
+            return;
+        if (auto *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
+            win->show();
+            win->setWindowStates(win->windowStates() & ~Qt::WindowMinimized);
+            win->raise();
+            win->requestActivate();
+        }
+    };
+
+    QLocalServer singleInstanceServer;
+    QLocalServer::removeServer(singleInstanceKey);
+    if (singleInstanceServer.listen(singleInstanceKey)) {
+        QObject::connect(&singleInstanceServer, &QLocalServer::newConnection, &app,
+                         [&singleInstanceServer, restoreWindow]() {
+                             while (QLocalSocket *client = singleInstanceServer.nextPendingConnection()) {
+                                 QObject::connect(client, &QLocalSocket::readyRead, client, [client, restoreWindow]() {
+                                     client->readAll();
+                                     restoreWindow();
+                                     client->disconnectFromServer();
+                                 });
+                                 QObject::connect(client, &QLocalSocket::disconnected, client, &QObject::deleteLater);
+                             }
+                         });
+    }
+
     QSystemTrayIcon *trayIcon = nullptr;
     if (!useMobileUi && QSystemTrayIcon::isSystemTrayAvailable()) {
         trayIcon = new QSystemTrayIcon(appIcon, &app);
@@ -101,17 +151,6 @@ int main(int argc, char *argv[]) {
         auto *openAction = trayMenu->addAction(QStringLiteral("Открыть WinDrop"));
         trayMenu->addSeparator();
         auto *quitAction = trayMenu->addAction(QStringLiteral("Выход"));
-
-        auto restoreWindow = [&engine]() {
-            if (engine.rootObjects().isEmpty())
-                return;
-            if (auto *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {
-                win->show();
-                win->setWindowStates(win->windowStates() & ~Qt::WindowMinimized);
-                win->raise();
-                win->requestActivate();
-            }
-        };
 
         QObject::connect(openAction, &QAction::triggered, &app, restoreWindow);
         QObject::connect(quitAction, &QAction::triggered, &app, [&app, trayIcon]() {
@@ -154,5 +193,12 @@ int main(int argc, char *argv[]) {
     QObject::connect(&controller, &AppController::quitRequested, &app, &QCoreApplication::quit);
 #endif
 
-    return app.exec();
+    const int exitCode = app.exec();
+#ifdef Q_OS_WIN
+    singleInstanceServer.close();
+    if (instanceMutex) {
+        CloseHandle(instanceMutex);
+    }
+#endif
+    return exitCode;
 }
