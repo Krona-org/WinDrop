@@ -110,8 +110,6 @@ public:
 private:
     static QString indexFilePath();
     static QString rememberedSessionPath();
-    static QString legacyVaultPath();
-    static void migrateLegacyVaultIfNeeded();
     static void upsertProfileIndex(const ProfileSummary &summary);
     static void removeFromProfileIndex(const QString &profileId);
     static QByteArray deviceBindingKey();

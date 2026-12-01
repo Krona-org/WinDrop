@@ -1024,7 +1024,7 @@ void Server::handleClientDescriptor(qintptr socketDescriptor)
                 emit textMessageReceived(senderStr, textStr, isBroadcast);
                 emit textMessageReceivedFrom(senderStr, clientIp, senderDevId, textStr, isBroadcast);
             }
-        } else if (header.type == PacketType::Diskonect) {
+        } else if (header.type == PacketType::Disconnect) {
             break;
         }
     }

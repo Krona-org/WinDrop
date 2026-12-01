@@ -28,7 +28,7 @@ enum class PacketType : uint16_t {
   Unknown = 0,
 
   AuthRequest,
-  AuthResponce,
+  AuthResponse,
   UserList,
 
   TextMessage,
@@ -40,7 +40,7 @@ enum class PacketType : uint16_t {
 
   Ping,
   Pong,
-  Diskonect,
+  Disconnect,
 
   // Потоковая передача больших каталогов с контролем целостности SHA-256
   FolderSendRequest,
