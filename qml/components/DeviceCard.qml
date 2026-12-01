@@ -19,11 +19,11 @@ Rectangle {
     border.color: mouseArea.containsMouse ? Theme.glassBorderHover : Theme.glassBorder
 
     Behavior on color {
-        enabled: appController.animationsEnabled
+        enabled: AppController.animationsEnabled
         ColorAnimation { duration: 150 }
     }
     Behavior on border.color {
-        enabled: appController.animationsEnabled
+        enabled: AppController.animationsEnabled
         ColorAnimation { duration: 150 }
     }
 

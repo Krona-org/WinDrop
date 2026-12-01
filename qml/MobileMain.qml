@@ -29,7 +29,7 @@ ApplicationWindow {
         Qt.inputMethod.hide()
         win.lightboxFilePath = filePath
         win.lightboxTitle = title
-        win.lightboxSource = appController.imagePreviewUrl(filePath)
+        win.lightboxSource = AppController.imagePreviewUrl(filePath)
         win.lightboxVisible = true
     }
 
@@ -42,16 +42,16 @@ ApplicationWindow {
         win.viewerRootPath = rootPath
         win.viewerCurrentPath = rootPath
         win.viewerTitle = title
-        win.viewerEntries = appController.listFolderEntries(rootPath)
+        win.viewerEntries = AppController.listFolderEntries(rootPath)
         folderViewerDialog.open()
     }
 
     function navigateFolderViewer(dirPath) {
         win.viewerCurrentPath = dirPath
-        win.viewerEntries = appController.listFolderEntries(dirPath)
+        win.viewerEntries = AppController.listFolderEntries(dirPath)
     }
 
-    onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
+    onCurrentTabChanged: AppController.setCurrentTabIndex(currentTab)
 
     readonly property bool canGoBack: win.lightboxVisible
                                       || folderViewerDialog.opened
@@ -63,11 +63,11 @@ ApplicationWindow {
                                       || notifDialog.opened
                                       || aboutDialog.opened
                                       || incomingDialog.opened
-                                      || (!appController.isAuthenticated && authView.canGoBack)
-                                      || (appController.isAuthenticated && (win.currentTab !== 0 || mobileChatView.inConversation))
+                                      || (!AppController.isAuthenticated && authView.canGoBack)
+                                      || (AppController.isAuthenticated && (win.currentTab !== 0 || mobileChatView.inConversation))
 
-    onCanGoBackChanged: appController.setAndroidCanGoBack(canGoBack)
-    Component.onCompleted: appController.setAndroidCanGoBack(canGoBack)
+    onCanGoBackChanged: AppController.setAndroidCanGoBack(canGoBack)
+    Component.onCompleted: AppController.setAndroidCanGoBack(canGoBack)
 
     function handleAndroidBack() {
         if (win.lightboxVisible) {
@@ -76,7 +76,7 @@ ApplicationWindow {
         }
         if (folderViewerDialog.opened) {
             if (win.viewerCurrentPath !== win.viewerRootPath) {
-                win.navigateFolderViewer(appController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
+                win.navigateFolderViewer(AppController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
             } else {
                 folderViewerDialog.close()
             }
@@ -90,7 +90,7 @@ ApplicationWindow {
         if (notifDialog.opened)       { notifDialog.close(); return true }
         if (aboutDialog.opened)       { aboutDialog.close(); return true }
         if (incomingDialog.opened)    { return true }
-        if (!appController.isAuthenticated && authView.canGoBack) {
+        if (!AppController.isAuthenticated && authView.canGoBack) {
             return authView.goBack()
         }
         if (win.currentTab !== 0)     { win.currentTab = 0; return true }
@@ -117,7 +117,7 @@ ApplicationWindow {
     }
 
     Connections {
-        target: appController
+        target: AppController
 
         function onAndroidBackPressed() {
             win.handleAndroidBack()
@@ -134,7 +134,7 @@ ApplicationWindow {
         }
 
         function onIncomingPromptChanged() {
-            if (appController.incomingPromptVisible) incomingDialog.open()
+            if (AppController.incomingPromptVisible) incomingDialog.open()
             else incomingDialog.close()
         }
     }
@@ -157,23 +157,23 @@ ApplicationWindow {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: appController.androidKeyboardHeight
+        anchors.bottomMargin: AppController.androidKeyboardHeight
 
         AuthView {
             id: authView
             anchors.fill: parent
-            visible: !appController.isAuthenticated
+            visible: !AppController.isAuthenticated
             windowMinimized: false
         }
 
         ColumnLayout {
             anchors.fill: parent
-            visible: appController.isAuthenticated
+            visible: AppController.isAuthenticated
             spacing: 0
 
             // Баннер системного Android «Поделиться → WinDrop»
             Rectangle {
-                visible: appController.hasPendingShare
+                visible: AppController.hasPendingShare
                 Layout.fillWidth: true
                 Layout.preferredHeight: 64
                 color: Qt.rgba(52/255, 31/255, 16/255, 0.96)
@@ -191,12 +191,12 @@ ApplicationWindow {
                     ColumnLayout {
                         Layout.fillWidth: true; spacing: 2
                         Text {
-                            text: "Поделиться → " + appController.activeChatTitle
+                            text: "Поделиться → " + AppController.activeChatTitle
                             font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.accentGold
                             elide: Text.ElideRight; Layout.fillWidth: true
                         }
                         Text {
-                            text: appController.pendingShareSummary
+                            text: AppController.pendingShareSummary
                             font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textBright
                             elide: Text.ElideRight; Layout.fillWidth: true
                         }
@@ -216,7 +216,7 @@ ApplicationWindow {
                         MouseArea {
                             anchors.fill: parent
                             onClicked: {
-                                appController.sendPendingShareToActiveChat()
+                                AppController.sendPendingShareToActiveChat()
                                 win.currentTab = 0
                                 mobileChatView.inConversation = true
                             }
@@ -226,7 +226,7 @@ ApplicationWindow {
                     IconActionButton {
                         implicitWidth: 30; implicitHeight: 30; iconSize: 12
                         iconSource: "qrc:/resources/icons/close.svg"
-                        onClicked: appController.discardPendingShare()
+                        onClicked: AppController.discardPendingShare()
                     }
                 }
             }
@@ -261,7 +261,7 @@ ApplicationWindow {
                 SettingsView {
                     onBackToChatRequested: win.currentTab = 0
                     onEditAliasRequested: {
-                        aliasInput.text = appController.deviceAlias
+                        aliasInput.text = AppController.deviceAlias
                         aliasDialog.open()
                     }
                     onAboutRequested: aboutDialog.open()
@@ -309,7 +309,7 @@ ApplicationWindow {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: appController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
+                        onClicked: AppController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
                     }
                 }
 
@@ -359,7 +359,7 @@ ApplicationWindow {
         titleText: "Создать группу"
         primaryText: "Создать (" + win.selectedGroupMembers.length + ")"
         secondaryText: "Отмена"
-        onAccepted: appController.createGroupChat(groupNameInput.text, win.selectedGroupMembers)
+        onAccepted: AppController.createGroupChat(groupNameInput.text, win.selectedGroupMembers)
 
         TextField {
             id: groupNameInput
@@ -375,7 +375,7 @@ ApplicationWindow {
 
             ListView {
                 anchors.fill: parent; anchors.margins: 6; spacing: 4
-                model: appController.chatModel
+                model: AppController.chatModel
                 ScrollBar.vertical: WinDropScrollBar {}
                 SmoothScrollHelper { enablePressDelay: true }
 
@@ -412,8 +412,8 @@ ApplicationWindow {
         primaryText: "Добавить"
         secondaryText: "Отмена"
         onAccepted: {
-            if (win.addFriendMode === 0) appController.addFriendByInviteCode(inviteCodeInput.text)
-            else appController.addFriend(friendNameInput.text, friendIpInput.text)
+            if (win.addFriendMode === 0) AppController.addFriendByInviteCode(inviteCodeInput.text)
+            else AppController.addFriend(friendNameInput.text, friendIpInput.text)
         }
 
         AnimatedSegmentedControl {
@@ -428,8 +428,8 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true; Layout.preferredHeight: 42; radius: 12
                 color: Qt.rgba(245/255, 166/255, 68/255, 0.14); border.width: 1; border.color: Theme.glassBorderHover
-                Text { anchors.centerIn: parent; text: "Скопировать мой код (" + appController.myDeviceId + ")"; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.accentGold }
-                MouseArea { anchors.fill: parent; onClicked: appController.copyInviteCode() }
+                Text { anchors.centerIn: parent; text: "Скопировать мой код (" + AppController.myDeviceId + ")"; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.accentGold }
+                MouseArea { anchors.fill: parent; onClicked: AppController.copyInviteCode() }
             }
             TextArea {
                 id: inviteCodeInput; Layout.fillWidth: true; Layout.preferredHeight: 74
@@ -449,25 +449,25 @@ ApplicationWindow {
     GlassDialog {
         id: safetyCodeDialog
         titleText: "Код безопасности (TOFU)"
-        primaryText: appController.activeChatVerified ? "Готово" : "Подтвердить"
+        primaryText: AppController.activeChatVerified ? "Готово" : "Подтвердить"
         secondaryText: "Закрыть"
-        showSecondary: !appController.activeChatVerified
-        onAccepted: { if (!appController.activeChatVerified) appController.verifyActiveChatFriend() }
+        showSecondary: !AppController.activeChatVerified
+        onAccepted: { if (!AppController.activeChatVerified) AppController.verifyActiveChatFriend() }
 
-        Text { Layout.alignment: Qt.AlignHCenter; text: appController.activeChatSafetyCode; font.family: Theme.fontFamily; font.pixelSize: 28; font.weight: Font.Bold; font.letterSpacing: 3; color: appController.activeChatVerified ? Theme.accentMint : Theme.accentGold }
+        Text { Layout.alignment: Qt.AlignHCenter; text: AppController.activeChatSafetyCode; font.family: Theme.fontFamily; font.pixelSize: 28; font.weight: Font.Bold; font.letterSpacing: 3; color: AppController.activeChatVerified ? Theme.accentMint : Theme.accentGold }
     }
 
     GlassDialog {
         id: aliasDialog; titleText: "Имя устройства"; primaryText: "Сохранить"; secondaryText: "Отмена"
-        onAccepted: appController.deviceAlias = aliasInput.text
+        onAccepted: AppController.deviceAlias = aliasInput.text
         TextField { id: aliasInput; Layout.fillWidth: true; height: 40; color: Theme.textBright; font.family: Theme.fontFamily; font.pixelSize: 14; background: Rectangle { radius: 10; color: Qt.rgba(1, 1, 1, 0.06); border.width: 1; border.color: Theme.glassBorder } }
     }
 
     GlassDialog {
         id: incomingDialog; titleText: "Входящий файл"; primaryText: "Принять"; secondaryText: "Отклонить"; closePolicy: Popup.NoAutoClose
-        onAccepted: appController.respondIncomingTransfer(true)
-        onRejected: appController.respondIncomingTransfer(false)
-        Text { text: appController.incomingSender + " отправляет файл:\n" + appController.incomingFileName + " (" + appController.incomingFileSize + ")"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+        onAccepted: AppController.respondIncomingTransfer(true)
+        onRejected: AppController.respondIncomingTransfer(false)
+        Text { text: AppController.incomingSender + " отправляет файл:\n" + AppController.incomingFileName + " (" + AppController.incomingFileSize + ")"; font.family: Theme.fontFamily; font.pixelSize: 13; color: Theme.textLight; wrapMode: Text.WordWrap; Layout.fillWidth: true }
     }
 
     GlassDialog {
@@ -503,7 +503,7 @@ ApplicationWindow {
                 }
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: win.navigateFolderViewer(appController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
+                    onClicked: win.navigateFolderViewer(AppController.parentFolderPath(win.viewerCurrentPath, win.viewerRootPath))
                 }
             }
 
@@ -555,7 +555,7 @@ ApplicationWindow {
                             if (modelData.isDir) {
                                 win.navigateFolderViewer(modelData.path)
                             } else {
-                                appController.openChatFile(modelData.path, modelData.name)
+                                AppController.openChatFile(modelData.path, modelData.name)
                             }
                         }
                     }
@@ -605,7 +605,7 @@ ApplicationWindow {
                             MouseArea {
                                 id: saveDlArea
                                 anchors.fill: parent
-                                onClicked: appController.exportLocalFileToDownloads(modelData.path)
+                                onClicked: AppController.exportLocalFileToDownloads(modelData.path)
                             }
                         }
                     }

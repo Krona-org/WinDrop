@@ -93,7 +93,7 @@ Popup {
                 Text {
                     id: countLbl
                     anchors.centerIn: parent
-                    text: appController.auditModel.count + " / " + appController.auditModel.totalCount
+                    text: AppController.auditModel.count + " / " + AppController.auditModel.totalCount
                     font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textSecondary
                 }
             }
@@ -147,7 +147,7 @@ Popup {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.selectedCategory = modelData.key
-                                appController.setAuditFilter(root.selectedCategory, auditSearch.text)
+                                AppController.setAuditFilter(root.selectedCategory, auditSearch.text)
                             }
                         }
                     }
@@ -184,7 +184,7 @@ Popup {
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     clip: true
-                    onTextChanged: appController.setAuditFilter(root.selectedCategory, text)
+                    onTextChanged: AppController.setAuditFilter(root.selectedCategory, text)
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -237,7 +237,7 @@ Popup {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
-                    model: appController.auditModel
+                    model: AppController.auditModel
                     ScrollBar.vertical: WinDropScrollBar {}
                     SmoothScrollHelper { enablePressDelay: root.isCompact }
 
@@ -336,7 +336,7 @@ Popup {
                     Image { Layout.preferredWidth: 13; Layout.preferredHeight: 13; source: "qrc:/resources/icons/shield_check.svg"; sourceSize: Qt.size(26, 26); fillMode: Image.PreserveAspectFit }
                     Text { text: root.isCompact ? "SHA-256" : "Проверить целостность (SHA-256)"; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.DemiBold; color: Theme.accentMint }
                 }
-                MouseArea { id: verifyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: appController.verifyAuditIntegrity() }
+                MouseArea { id: verifyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: AppController.verifyAuditIntegrity() }
             }
 
             Rectangle {
@@ -347,7 +347,7 @@ Popup {
                 color: openArea.containsMouse ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.04)
                 border.width: 1; border.color: Theme.glassBorder
                 Text { id: openLbl; anchors.centerIn: parent; text: "Открыть файл лога"; font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textPrimary }
-                MouseArea { id: openArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: appController.openAuditLogFile() }
+                MouseArea { id: openArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: AppController.openAuditLogFile() }
             }
 
             Rectangle {
@@ -357,7 +357,7 @@ Popup {
                 color: clearArea.containsMouse ? Qt.rgba(232/255, 76/255, 61/255, 0.16) : "transparent"
                 border.width: 1; border.color: Qt.rgba(232/255, 76/255, 61/255, 0.40)
                 Text { id: clearLbl; anchors.centerIn: parent; text: "Очистить"; font.family: Theme.fontFamily; font.pixelSize: 11; color: "#FF9A8B" }
-                MouseArea { id: clearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: appController.clearAuditLog() }
+                MouseArea { id: clearArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: AppController.clearAuditLog() }
             }
         }
     }

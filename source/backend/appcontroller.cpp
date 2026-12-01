@@ -1,6 +1,8 @@
 #include "appcontroller.h"
 
 #include <QClipboard>
+#include <QJSEngine>
+#include <QQmlEngine>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -60,6 +62,15 @@ Java_org_windrop_app_WinDropActivity_nativeOnShareReceived(JNIEnv *env, jclass, 
     AppController::handleNativeAndroidShare(paths, text);
 }
 #endif
+
+AppController *AppController::create(QQmlEngine *qmlEngine, QJSEngine *jsEngine) {
+    Q_UNUSED(qmlEngine);
+    Q_UNUSED(jsEngine);
+    AppController *inst = g_appControllerInstance.load();
+    Q_ASSERT(inst != nullptr);
+    QJSEngine::setObjectOwnership(inst, QJSEngine::CppOwnership);
+    return inst;
+}
 
 AppController::AppController(QObject *parent)
     : QObject(parent)

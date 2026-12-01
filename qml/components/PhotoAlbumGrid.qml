@@ -35,7 +35,7 @@ Item {
 
         Image {
             anchors.fill: parent
-            source: tile.imgPath.length > 0 ? appController.imagePreviewUrl(tile.imgPath) : ""
+            source: tile.imgPath.length > 0 ? AppController.imagePreviewUrl(tile.imgPath) : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             cache: true

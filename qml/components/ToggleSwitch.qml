@@ -18,7 +18,7 @@ Item {
         border.color: root.checked ? Qt.rgba(1, 1, 1, 0.25) : Theme.glassBorder
 
         Behavior on color {
-            enabled: appController.animationsEnabled
+            enabled: AppController.animationsEnabled
             ColorAnimation { duration: 180 }
         }
 
@@ -32,7 +32,7 @@ Item {
             color: root.checked ? "#241407" : "#EDE8E3"
 
             Behavior on x {
-                enabled: appController.animationsEnabled
+                enabled: AppController.animationsEnabled
                 NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
             }
         }

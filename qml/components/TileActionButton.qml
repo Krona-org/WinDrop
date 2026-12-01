@@ -16,15 +16,15 @@ Rectangle {
     scale: mouseArea.pressed ? 0.96 : (mouseArea.containsMouse ? 1.02 : 1.0)
 
     Behavior on color {
-        enabled: appController.animationsEnabled
+        enabled: AppController.animationsEnabled
         ColorAnimation { duration: 150 }
     }
     Behavior on border.color {
-        enabled: appController.animationsEnabled
+        enabled: AppController.animationsEnabled
         ColorAnimation { duration: 150 }
     }
     Behavior on scale {
-        enabled: appController.animationsEnabled
+        enabled: AppController.animationsEnabled
         NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
     }
 

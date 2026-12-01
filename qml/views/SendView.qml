@@ -22,13 +22,13 @@ Item {
             "Изображения (*.png *.jpg *.jpeg *.gif *.webp *.bmp *.svg)",
             "Документы (*.pdf *.docx *.doc *.txt *.rtf *.xlsx *.xls *.pptx)"
         ]
-        onAccepted: appController.selectLocalFiles(selectedFiles)
+        onAccepted: AppController.selectLocalFiles(selectedFiles)
     }
 
     FolderDialog {
         id: folderDialog
         title: "Выбрать папку"
-        onAccepted: appController.selectLocalFolder(selectedFolder)
+        onAccepted: AppController.selectLocalFolder(selectedFolder)
     }
 
     Flickable {
@@ -58,13 +58,13 @@ Item {
 
                 // 1. БЛОК ВЫБОРКИ (4 плитки)
                 ColumnLayout {
-                    visible: !appController.hasSelection
+                    visible: !AppController.hasSelection
                     opacity: visible ? 1.0 : 0.0
                     Layout.fillWidth: true
                     spacing: 12
 
                     Behavior on opacity {
-                        enabled: appController.animationsEnabled
+                        enabled: AppController.animationsEnabled
                         NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                     }
 
@@ -101,14 +101,14 @@ Item {
                         TileActionButton {
                             text: "Вставить"
                             iconSource: "qrc:/resources/icons/paste.svg"
-                            onClicked: appController.selectFromClipboard()
+                            onClicked: AppController.selectFromClipboard()
                         }
                     }
                 }
 
                 // 2. КАРТОЧКА ВЫБОРКИ
                 Rectangle {
-                    visible: appController.hasSelection
+                    visible: AppController.hasSelection
                     opacity: visible ? 1.0 : 0.0
                     Layout.fillWidth: true
                     implicitHeight: selCardCol.implicitHeight + 36
@@ -118,7 +118,7 @@ Item {
                     border.color: Theme.glassBorder
 
                     Behavior on opacity {
-                        enabled: appController.animationsEnabled
+                        enabled: AppController.animationsEnabled
                         NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                     }
 
@@ -165,13 +165,13 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: appController.clearSelection()
+                                    onClicked: AppController.clearSelection()
                                 }
                             }
                         }
 
                         Text {
-                            text: "Файлов: " + appController.selectionCount + (appController.selectionName ? (" • " + appController.selectionName) : "")
+                            text: "Файлов: " + AppController.selectionCount + (AppController.selectionName ? (" • " + AppController.selectionName) : "")
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             color: Theme.textLight
@@ -180,7 +180,7 @@ Item {
                         }
 
                         Text {
-                            text: "Размер: " + appController.selectionSize
+                            text: "Размер: " + AppController.selectionSize
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             color: Theme.textLight
@@ -198,7 +198,7 @@ Item {
                                 anchors.centerIn: parent
                                 width: 20
                                 height: 20
-                                source: appController.selectionIcon
+                                source: AppController.selectionIcon
                                 sourceSize: Qt.size(40, 40)
                                 fillMode: Image.PreserveAspectFit
                                 smooth: true
@@ -297,7 +297,7 @@ Item {
                     IconActionButton {
                         iconSource: "qrc:/resources/icons/refresh.svg"
                         tooltipText: "Поиск устройств в сети"
-                        onClicked: appController.refreshDevices()
+                        onClicked: AppController.refreshDevices()
                     }
 
                     IconActionButton {
@@ -321,7 +321,7 @@ Item {
 
                 // 5. Список устройств или пустое состояние
                 ColumnLayout {
-                    visible: appController.deviceModel.count === 0
+                    visible: AppController.deviceModel.count === 0
                     Layout.fillWidth: true
                     Layout.topMargin: 28
                     Layout.bottomMargin: 24
@@ -367,12 +367,12 @@ Item {
                 }
 
                 ColumnLayout {
-                    visible: appController.deviceModel.count > 0
+                    visible: AppController.deviceModel.count > 0
                     Layout.fillWidth: true
                     spacing: 8
 
                     Repeater {
-                        model: appController.deviceModel
+                        model: AppController.deviceModel
 
                         delegate: DeviceCard {
                             Layout.fillWidth: true
@@ -382,7 +382,7 @@ Item {
                             deviceType: model.deviceType
                             isOnline: model.isOnline
                             onSendRequested: function(id) {
-                                appController.sendToDevice(id)
+                                AppController.sendToDevice(id)
                             }
                         }
                     }

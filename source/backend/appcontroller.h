@@ -7,6 +7,10 @@
 #include <QString>
 #include <QUrl>
 #include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+class QJSEngine;
+class QQmlEngine;
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -25,6 +29,8 @@
 
 class AppController : public QObject {
     Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
 
     // --- Состояния интерфейса ---
     Q_PROPERTY(DeviceListModel *deviceModel READ deviceModel CONSTANT)
@@ -164,6 +170,8 @@ class AppController : public QObject {
     QString activeChatDeviceId() const;
     bool activeChatHasPublicKey() const;
     QString activeChatSafetyCode() const;
+
+    static AppController *create(QQmlEngine *qmlEngine, QJSEngine *jsEngine);
 
     // --- QML кнопки для вызова C++ методов
     // P2P Profile Auth actions

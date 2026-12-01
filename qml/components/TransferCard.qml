@@ -5,12 +5,12 @@ import WinDrop
 // Компактная плавающая полоса прогресса передачи (в стиле Telegram / Discord)
 Rectangle {
     id: root
-    visible: appController.transferActive
+    visible: AppController.transferActive
     implicitHeight: 48
     radius: 12
     color: Qt.rgba(16 / 255, 22 / 255, 19 / 255, 0.94)
     border.width: 1
-    border.color: appController.transferFinished
+    border.color: AppController.transferFinished
                   ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.45)
                   : Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.38)
     clip: true
@@ -21,16 +21,16 @@ Rectangle {
         interval: 4000
         repeat: false
         onTriggered: {
-            if (appController.transferFinished) {
-                appController.cancelTransfer()
+            if (AppController.transferFinished) {
+                AppController.cancelTransfer()
             }
         }
     }
 
     Connections {
-        target: appController
+        target: AppController
         function onTransferStateChanged() {
-            if (appController.transferActive && appController.transferFinished) {
+            if (AppController.transferActive && AppController.transferFinished) {
                 autoHideTimer.restart()
             } else {
                 autoHideTimer.stop()
@@ -50,21 +50,21 @@ Rectangle {
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
             radius: 16
-            color: appController.transferFinished
+            color: AppController.transferFinished
                    ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.18)
                    : Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16)
             border.width: 1
-            border.color: appController.transferFinished
+            border.color: AppController.transferFinished
                           ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.55)
                           : Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.50)
 
             Text {
                 anchors.centerIn: parent
-                text: appController.transferFinished ? "✓" : (appController.transferProgress + "%")
+                text: AppController.transferFinished ? "✓" : (AppController.transferProgress + "%")
                 font.family: Theme.fontFamily
-                font.pixelSize: appController.transferFinished ? 14 : 10
+                font.pixelSize: AppController.transferFinished ? 14 : 10
                 font.weight: Font.Bold
-                color: appController.transferFinished ? Theme.accentMint : Theme.accentGold
+                color: AppController.transferFinished ? Theme.accentMint : Theme.accentGold
             }
         }
 
@@ -80,7 +80,7 @@ Rectangle {
                 spacing: 6
 
                 Text {
-                    text: appController.transferTitle
+                    text: AppController.transferTitle
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -90,8 +90,8 @@ Rectangle {
                 }
 
                 Text {
-                    visible: appController.transferFileInfo.length > 0
-                    text: "• " + appController.transferFileInfo
+                    visible: AppController.transferFileInfo.length > 0
+                    text: "• " + AppController.transferFileInfo
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     color: Theme.textSecondary
@@ -102,11 +102,11 @@ Rectangle {
             }
 
             Text {
-                text: appController.transferStats
+                text: AppController.transferStats
                 font.family: Theme.fontFamily
                 font.pixelSize: 11
-                font.weight: appController.transferFinished ? Font.DemiBold : Font.Normal
-                color: appController.transferFinished ? Theme.accentMint : Theme.accentGold
+                font.weight: AppController.transferFinished ? Font.DemiBold : Font.Normal
+                color: AppController.transferFinished ? Theme.accentMint : Theme.accentGold
                 elide: Text.ElideMiddle
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -135,7 +135,7 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: appController.cancelTransfer()
+                onClicked: AppController.cancelTransfer()
             }
         }
     }
@@ -149,16 +149,16 @@ Rectangle {
         color: Qt.rgba(1, 1, 1, 0.06)
 
         Rectangle {
-            width: parent.width * Math.max(0, Math.min(1, appController.transferProgress / 100.0))
+            width: parent.width * Math.max(0, Math.min(1, AppController.transferProgress / 100.0))
             height: parent.height
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: appController.transferFinished ? Theme.accentMint : Theme.accentOrange }
-                GradientStop { position: 1.0; color: appController.transferFinished ? Theme.accentMint : Theme.accentCopper }
+                GradientStop { position: 0.0; color: AppController.transferFinished ? Theme.accentMint : Theme.accentOrange }
+                GradientStop { position: 1.0; color: AppController.transferFinished ? Theme.accentMint : Theme.accentCopper }
             }
 
             Behavior on width {
-                enabled: appController.animationsEnabled
+                enabled: AppController.animationsEnabled
                 NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
             }
         }

@@ -50,7 +50,7 @@ Item {
         // Центральный осенний анимированный логотип
         WindropAutumnLogo {
             Layout.alignment: Qt.AlignHCenter
-            running: root.isCurrentPage && !root.windowMinimized && appController.animationsEnabled
+            running: root.isCurrentPage && !root.windowMinimized && AppController.animationsEnabled
         }
 
         Item {
@@ -60,7 +60,7 @@ Item {
         // Имя устройства
         Text {
             Layout.alignment: Qt.AlignHCenter
-            text: appController.deviceAlias
+            text: AppController.deviceAlias
             font.family: Theme.fontFamily
             font.pixelSize: 32
             font.weight: Font.Bold
@@ -75,11 +75,11 @@ Item {
         // LAN статус
         Text {
             Layout.alignment: Qt.AlignHCenter
-            text: appController.serverRunning ? ("LAN " + appController.localIp + ":" + appController.serverPort + " • Готов к получению") : "Сервер остановлен"
+            text: AppController.serverRunning ? ("LAN " + AppController.localIp + ":" + AppController.serverPort + " • Готов к получению") : "Сервер остановлен"
             font.family: Theme.fontFamily
             font.pixelSize: 14
             font.weight: Font.Medium
-            color: appController.serverRunning ? Theme.accentOrange : Theme.textSecondary
+            color: AppController.serverRunning ? Theme.accentOrange : Theme.textSecondary
         }
 
         Item {
@@ -88,7 +88,7 @@ Item {
 
         // Криптографический Device ID (кликабельный для копирования)
         Rectangle {
-            visible: appController.myDeviceId.length > 0
+            visible: AppController.myDeviceId.length > 0
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: idPillRow.implicitWidth + 24
             implicitHeight: 28
@@ -112,7 +112,7 @@ Item {
                 }
 
                 Text {
-                    text: appController.myDeviceId
+                    text: AppController.myDeviceId
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -135,7 +135,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: appController.copyDeviceId()
+                onClicked: AppController.copyDeviceId()
             }
         }
 
@@ -160,9 +160,9 @@ Item {
         AnimatedSegmentedControl {
             Layout.alignment: Qt.AlignHCenter
             model: ["Отключено", "Избранное", "Включено"]
-            currentIndex: appController.quickSaveMode
+            currentIndex: AppController.quickSaveMode
             onIndexSelected: function (idx) {
-                appController.quickSaveMode = idx;
+                AppController.quickSaveMode = idx;
             }
         }
     }

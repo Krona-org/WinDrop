@@ -21,7 +21,7 @@ Item {
     readonly property bool hasReply: replyAuthor.length > 0 && replySnippet.length > 0
     property var selectedIds: []
     readonly property bool selectionMode: selectedIds.length > 0
-    readonly property string _chatWatch: appController.activeChatId
+    readonly property string _chatWatch: AppController.activeChatId
     on_ChatWatchChanged: {
         clearReply()
         clearSelectedMessages()
@@ -47,12 +47,12 @@ Item {
         if (selectedIds.length === 0) return
         var toDelete = selectedIds.slice()
         selectedIds = []
-        appController.deleteMessages(toDelete)
+        AppController.deleteMessages(toDelete)
     }
 
     function copySelectedMessages() {
         if (selectedIds.length === 0) return
-        appController.copyMessagesByIds(selectedIds)
+        AppController.copyMessagesByIds(selectedIds)
         selectedIds = []
     }
 
@@ -98,10 +98,10 @@ Item {
     function sendCurrentMessage() {
         if (mMsgInput.text.trim().length === 0) return
         if (root.hasReply) {
-            appController.sendChatMessageWithReply(mMsgInput.text, root.replyAuthor, root.replySnippet)
+            AppController.sendChatMessageWithReply(mMsgInput.text, root.replyAuthor, root.replySnippet)
             root.clearReply()
         } else {
-            appController.sendChatMessage(mMsgInput.text)
+            AppController.sendChatMessage(mMsgInput.text)
         }
         mMsgInput.text = ""
     }
@@ -147,18 +147,18 @@ Item {
 
         MenuItem {
             text: "↩ Ответить"
-            onTriggered: root.startReply(mContextMenu.targetIsOutgoing ? appController.deviceAlias : mContextMenu.targetSender, mContextMenu.targetContent)
+            onTriggered: root.startReply(mContextMenu.targetIsOutgoing ? AppController.deviceAlias : mContextMenu.targetSender, mContextMenu.targetContent)
         }
 
         MenuItem {
             text: "Копировать текст"
-            onTriggered: appController.copyTextToClipboard(mContextMenu.targetContent)
+            onTriggered: AppController.copyTextToClipboard(mContextMenu.targetContent)
         }
 
         MenuItem {
             visible: mContextMenu.targetIsFile && mContextMenu.targetFilePath.length > 0
             text: "Открыть файл"
-            onTriggered: appController.openChatFile(mContextMenu.targetFilePath, mContextMenu.targetContent)
+            onTriggered: AppController.openChatFile(mContextMenu.targetFilePath, mContextMenu.targetContent)
         }
 
         MenuSeparator {
@@ -172,13 +172,13 @@ Item {
             text: "Удалить сообщение"
             onTriggered: {
                 if (mContextMenu.targetMessageId.length > 0)
-                    appController.deleteMessages([mContextMenu.targetMessageId])
+                    AppController.deleteMessages([mContextMenu.targetMessageId])
             }
         }
 
         MenuItem {
             text: "Очистить историю чата"
-            onTriggered: appController.clearActiveChatHistory()
+            onTriggered: AppController.clearActiveChatHistory()
         }
     }
 
@@ -187,13 +187,13 @@ Item {
         title: "Отправить файлы в чат"
         fileMode: FileDialog.OpenFiles
         nameFilters: ["Все файлы (*)"]
-        onAccepted: appController.sendChatFiles(selectedFiles)
+        onAccepted: AppController.sendChatFiles(selectedFiles)
     }
 
     FolderDialog {
         id: mobileChatFolderDialog
         title: "Отправить каталог (папку) в чат"
-        onAccepted: appController.sendChatFolder(selectedFolder)
+        onAccepted: AppController.sendChatFolder(selectedFolder)
     }
 
     // ==================== ЭКРАН 1: СПИСОК ЧАТОВ + ПРОФИЛЬ И НАСТРОЙКИ ВНИЗУ ====================
@@ -230,7 +230,7 @@ Item {
 
                 Rectangle {
                     Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 4
-                    color: appController.serverRunning ? Theme.accentMint : "#E85D4A"
+                    color: AppController.serverRunning ? Theme.accentMint : "#E85D4A"
                 }
 
                 Item { Layout.fillWidth: true }
@@ -278,7 +278,7 @@ Item {
                         font.family: Theme.fontFamily
                         font.pixelSize: 14
                         clip: true
-                        onTextChanged: appController.setChatFilter(text)
+                        onTextChanged: AppController.setChatFilter(text)
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
@@ -298,7 +298,7 @@ Item {
                 Layout.fillHeight: true
                 clip: true
                 spacing: 6
-                model: appController.chatModel
+                model: AppController.chatModel
                 ScrollBar.vertical: WinDropScrollBar {}
                 SmoothScrollHelper { enablePressDelay: true }
 
@@ -398,7 +398,7 @@ Item {
                         id: mItemArea
                         anchors.fill: parent
                         onClicked: {
-                            appController.selectChat(model.chatId)
+                            AppController.selectChat(model.chatId)
                             root.inConversation = true
                         }
                     }
@@ -427,17 +427,17 @@ Item {
                     spacing: 2
 
                     Text {
-                        text: appController.deviceAlias
+                        text: AppController.deviceAlias
                         font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.textBright
                         elide: Text.ElideRight; Layout.fillWidth: true
                     }
 
                     Text {
-                        text: appController.myDeviceId + " • " + appController.localIp
+                        text: AppController.myDeviceId + " • " + AppController.localIp
                         font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.accentGold
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: appController.copyDeviceId()
+                            onClicked: AppController.copyDeviceId()
                         }
                     }
                 }
@@ -457,7 +457,7 @@ Item {
                 IconActionButton {
                     implicitWidth: 36; implicitHeight: 36; iconSize: 15
                     iconSource: "qrc:/resources/icons/lock.svg"
-                    onClicked: appController.lockProfile()
+                    onClicked: AppController.lockProfile()
                 }
             }
         }
@@ -496,7 +496,7 @@ Item {
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 1
                     Text {
-                        text: appController.activeChatTitle
+                        text: AppController.activeChatTitle
                         font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.textBright
                         elide: Text.ElideRight; Layout.fillWidth: true
                     }
@@ -504,10 +504,10 @@ Item {
                         spacing: 5
                         Rectangle {
                             Layout.preferredWidth: 7; Layout.preferredHeight: 7; radius: 4
-                            color: appController.activeChatOnline ? Theme.accentMint : Theme.textMuted
+                            color: AppController.activeChatOnline ? Theme.accentMint : Theme.textMuted
                         }
                         Text {
-                            text: appController.activeChatSubtitle
+                            text: AppController.activeChatSubtitle
                             font.family: Theme.fontFamily; font.pixelSize: 11; color: Theme.textSecondary
                             elide: Text.ElideRight; Layout.fillWidth: true
                         }
@@ -517,20 +517,20 @@ Item {
                 IconActionButton {
                     implicitWidth: 34; implicitHeight: 34; iconSize: 16
                     iconSource: "qrc:/resources/icons/paste.svg"
-                    onClicked: appController.sendClipboardNow()
+                    onClicked: AppController.sendClipboardNow()
                 }
 
                 IconActionButton {
-                    visible: !appController.activeChatIsBroadcast && !appController.activeChatIsGroup && !appController.activeChatIsFriend
+                    visible: !AppController.activeChatIsBroadcast && !AppController.activeChatIsGroup && !AppController.activeChatIsFriend
                     implicitWidth: 34; implicitHeight: 34; iconSize: 16
                     iconSource: "qrc:/resources/icons/user_plus.svg"
-                    onClicked: appController.promoteActiveChatToFriend()
+                    onClicked: AppController.promoteActiveChatToFriend()
                 }
 
                 IconActionButton {
-                    visible: !appController.activeChatIsBroadcast && !appController.activeChatIsGroup && appController.activeChatHasPublicKey
+                    visible: !AppController.activeChatIsBroadcast && !AppController.activeChatIsGroup && AppController.activeChatHasPublicKey
                     implicitWidth: 34; implicitHeight: 34; iconSize: 16
-                    iconSource: appController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
+                    iconSource: AppController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
                     onClicked: root.openSafetyCodeRequested()
                 }
             }
@@ -588,7 +588,7 @@ Item {
             leftMargin: 12; rightMargin: 12; topMargin: 10; bottomMargin: 8
             clip: true; spacing: 5
             cacheBuffer: 2400
-            model: appController.messageModel
+            model: AppController.messageModel
             ScrollBar.vertical: WinDropScrollBar {}
             SmoothScrollHelper {
                 id: mMsgScrollHelper
@@ -611,9 +611,9 @@ Item {
 
                 readonly property bool isSelected: root.selectedIds.indexOf(model.messageId) >= 0
                 readonly property real maxW: Math.min(310, width * 0.80)
-                readonly property bool showSender: !model.isOutgoing && (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
-                readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && appController.isImagePath(model.filePath, model.content)
-                readonly property var albumData: (model.isFile && !isImageFile && model.filePath.length > 0) ? appController.albumPreviewInfo(model.filePath) : ({ count: 0, paths: [], names: [] })
+                readonly property bool showSender: !model.isOutgoing && (AppController.activeChatIsBroadcast || AppController.activeChatIsGroup)
+                readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && AppController.isImagePath(model.filePath, model.content)
+                readonly property var albumData: (model.isFile && !isImageFile && model.filePath.length > 0) ? AppController.albumPreviewInfo(model.filePath) : ({ count: 0, paths: [], names: [] })
                 readonly property bool isPhotoAlbum: albumData && albumData.count >= 2
                 readonly property bool hasReplyQuote: !model.isFile && root.hasReplyHeader(model.content)
                 readonly property string displayBody: hasReplyQuote ? root.replyBodyText(model.content) : model.content
@@ -680,7 +680,7 @@ Item {
                                 if (mRow.isImageFile)
                                     root.openImagePreviewRequested(model.filePath, model.content)
                                 else
-                                    appController.openChatFile(model.filePath, model.content)
+                                    AppController.openChatFile(model.filePath, model.content)
                             }
                         }
                         onPressAndHold: {
@@ -733,7 +733,7 @@ Item {
                                 Image {
                                     id: mPreviewImg
                                     anchors.fill: parent
-                                    source: mRow.isImageFile ? appController.imagePreviewUrl(model.filePath) : ""
+                                    source: mRow.isImageFile ? AppController.imagePreviewUrl(model.filePath) : ""
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true
@@ -773,7 +773,7 @@ Item {
                                 onPhotoClicked: function(filePath, fileName) {
                                     root.openImagePreviewRequested(filePath, fileName)
                                 }
-                                onOpenAllClicked: appController.openChatFile(model.filePath, model.content)
+                                onOpenAllClicked: AppController.openChatFile(model.filePath, model.content)
                             }
 
                             Text {
@@ -831,7 +831,7 @@ Item {
                             font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textBright
                             wrapMode: Text.Wrap; Layout.maximumWidth: mRow.maxW - 24
                             onLinkActivated: function(link) {
-                                appController.openExternalLink(link)
+                                AppController.openExternalLink(link)
                             }
                         }
 

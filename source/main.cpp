@@ -99,7 +99,6 @@ int main(int argc, char *argv[]) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("preview"), new UniversalImageProvider());
-    engine.rootContext()->setContextProperty(QStringLiteral("appController"), &controller);
 
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, []() { QCoreApplication::exit(-1); },

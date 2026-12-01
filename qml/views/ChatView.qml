@@ -19,7 +19,7 @@ Item {
     readonly property bool hasReply: replyAuthor.length > 0 && replySnippet.length > 0
     property var selectedIds: []
     readonly property bool selectionMode: selectedIds.length > 0
-    readonly property string _chatWatch: appController.activeChatId
+    readonly property string _chatWatch: AppController.activeChatId
     on_ChatWatchChanged: {
         clearReply();
         clearSelectedMessages();
@@ -51,13 +51,13 @@ Item {
             return;
         var toDelete = selectedIds.slice();
         selectedIds = [];
-        appController.deleteMessages(toDelete);
+        AppController.deleteMessages(toDelete);
     }
 
     function copySelectedMessages() {
         if (selectedIds.length === 0)
             return;
-        appController.copyMessagesByIds(selectedIds);
+        AppController.copyMessagesByIds(selectedIds);
         selectedIds = [];
     }
 
@@ -118,10 +118,10 @@ Item {
         if (messageInput.text.trim().length === 0)
             return;
         if (root.hasReply) {
-            appController.sendChatMessageWithReply(messageInput.text, root.replyAuthor, root.replySnippet);
+            AppController.sendChatMessageWithReply(messageInput.text, root.replyAuthor, root.replySnippet);
             root.clearReply();
         } else {
-            appController.sendChatMessage(messageInput.text);
+            AppController.sendChatMessage(messageInput.text);
         }
         messageInput.text = "";
     }
@@ -167,18 +167,18 @@ Item {
 
         MenuItem {
             text: "↩ Ответить"
-            onTriggered: root.startReply(msgContextMenu.targetIsOutgoing ? appController.deviceAlias : msgContextMenu.targetSender, msgContextMenu.targetContent)
+            onTriggered: root.startReply(msgContextMenu.targetIsOutgoing ? AppController.deviceAlias : msgContextMenu.targetSender, msgContextMenu.targetContent)
         }
 
         MenuItem {
             text: "Копировать текст"
-            onTriggered: appController.copyTextToClipboard(msgContextMenu.targetContent)
+            onTriggered: AppController.copyTextToClipboard(msgContextMenu.targetContent)
         }
 
         MenuItem {
             visible: msgContextMenu.targetIsFile && msgContextMenu.targetFilePath.length > 0
             text: "Открыть файл"
-            onTriggered: appController.openChatFile(msgContextMenu.targetFilePath, msgContextMenu.targetContent)
+            onTriggered: AppController.openChatFile(msgContextMenu.targetFilePath, msgContextMenu.targetContent)
         }
 
         MenuSeparator {
@@ -192,13 +192,13 @@ Item {
             text: "Удалить сообщение"
             onTriggered: {
                 if (msgContextMenu.targetMessageId.length > 0)
-                    appController.deleteMessages([msgContextMenu.targetMessageId]);
+                    AppController.deleteMessages([msgContextMenu.targetMessageId]);
             }
         }
 
         MenuItem {
             text: "Очистить историю чата"
-            onTriggered: appController.clearActiveChatHistory()
+            onTriggered: AppController.clearActiveChatHistory()
         }
     }
 
@@ -206,13 +206,13 @@ Item {
         id: chatFileDialog
         title: "Отправить файлы в чат"
         fileMode: FileDialog.OpenFiles
-        onAccepted: appController.sendChatFiles(selectedFiles)
+        onAccepted: AppController.sendChatFiles(selectedFiles)
     }
 
     FolderDialog {
         id: chatFolderDialog
         title: "Отправить каталог (папку) с проверкой SHA-256"
-        onAccepted: appController.sendChatFolder(selectedFolder)
+        onAccepted: AppController.sendChatFolder(selectedFolder)
     }
 
     RowLayout {
@@ -314,7 +314,7 @@ Item {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 clip: true
-                                onTextChanged: appController.setChatFilter(text)
+                                onTextChanged: AppController.setChatFilter(text)
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
@@ -335,12 +335,12 @@ Item {
                         Layout.fillHeight: true
                         clip: true
                         spacing: 3
-                        model: appController.chatModel
+                        model: AppController.chatModel
                         ScrollBar.vertical: WinDropScrollBar {}
                         SmoothScrollHelper {}
 
                         delegate: Rectangle {
-                            readonly property bool selected: appController.activeChatId === model.chatId
+                            readonly property bool selected: AppController.activeChatId === model.chatId
 
                             width: chatListView.width
                             height: 54
@@ -350,7 +350,7 @@ Item {
                             border.color: selected ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.32) : "transparent"
 
                             Behavior on color {
-                                enabled: appController.animationsEnabled
+                                enabled: AppController.animationsEnabled
                                 ColorAnimation {
                                     duration: 120
                                 }
@@ -496,7 +496,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: appController.selectChat(model.chatId)
+                                onClicked: AppController.selectChat(model.chatId)
                             }
                         }
                     }
@@ -527,7 +527,7 @@ Item {
                             spacing: 2
 
                             Text {
-                                text: appController.deviceAlias
+                                text: AppController.deviceAlias
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold
@@ -537,7 +537,7 @@ Item {
                             }
 
                             Text {
-                                text: appController.myDeviceId
+                                text: AppController.myDeviceId
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 10
                                 font.weight: Font.Medium
@@ -548,7 +548,7 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: appController.copyDeviceId()
+                                    onClicked: AppController.copyDeviceId()
                                 }
                             }
                         }
@@ -577,7 +577,7 @@ Item {
                             iconSize: 14
                             iconSource: "qrc:/resources/icons/lock.svg"
                             tooltipText: "Заблокировать профиль"
-                            onClicked: appController.lockProfile()
+                            onClicked: AppController.lockProfile()
                         }
                     }
                 }
@@ -615,12 +615,12 @@ Item {
                         Layout.preferredWidth: 34
                         Layout.preferredHeight: 34
                         radius: 17
-                        color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : Qt.rgba(1, 1, 1, 0.06)
+                        color: (AppController.activeChatIsBroadcast || AppController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.16) : Qt.rgba(1, 1, 1, 0.06)
                         border.width: 1
-                        border.color: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.40) : Theme.glassBorderSubtle
+                        border.color: (AppController.activeChatIsBroadcast || AppController.activeChatIsGroup) ? Qt.rgba(245 / 255, 166 / 255, 68 / 255, 0.40) : Theme.glassBorderSubtle
 
                         Image {
-                            visible: appController.activeChatIsBroadcast || appController.activeChatIsGroup
+                            visible: AppController.activeChatIsBroadcast || AppController.activeChatIsGroup
                             anchors.centerIn: parent
                             width: 16
                             height: 16
@@ -631,9 +631,9 @@ Item {
                         }
 
                         Text {
-                            visible: !appController.activeChatIsBroadcast && !appController.activeChatIsGroup
+                            visible: !AppController.activeChatIsBroadcast && !AppController.activeChatIsGroup
                             anchors.centerIn: parent
-                            text: appController.activeChatAvatar
+                            text: AppController.activeChatAvatar
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.weight: Font.Bold
@@ -646,7 +646,7 @@ Item {
                         spacing: 1
 
                         Text {
-                            text: appController.activeChatTitle
+                            text: AppController.activeChatTitle
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
@@ -662,11 +662,11 @@ Item {
                                 Layout.preferredWidth: 6
                                 Layout.preferredHeight: 6
                                 radius: 3
-                                color: appController.activeChatOnline ? Theme.accentMint : Theme.textMuted
+                                color: AppController.activeChatOnline ? Theme.accentMint : Theme.textMuted
                             }
 
                             Text {
-                                text: (appController.activeChatIsBroadcast || appController.activeChatIsGroup) ? appController.activeChatSubtitle : ((appController.activeChatOnline ? "в сети" : "не в сети") + " • " + appController.activeChatSubtitle)
+                                text: (AppController.activeChatIsBroadcast || AppController.activeChatIsGroup) ? AppController.activeChatSubtitle : ((AppController.activeChatOnline ? "в сети" : "не в сети") + " • " + AppController.activeChatSubtitle)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 11
                                 color: Theme.textSecondary
@@ -677,7 +677,7 @@ Item {
 
                     // Кнопка "+ В друзья" в 1 клик для новых узлов в локальной сети
                     Rectangle {
-                        visible: !appController.activeChatIsBroadcast && !appController.activeChatIsGroup && !appController.activeChatIsFriend
+                        visible: !AppController.activeChatIsBroadcast && !AppController.activeChatIsGroup && !AppController.activeChatIsFriend
                         implicitWidth: addFrRow.implicitWidth + 20
                         implicitHeight: 30
                         radius: 15
@@ -713,17 +713,17 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: appController.promoteActiveChatToFriend()
+                            onClicked: AppController.promoteActiveChatToFriend()
                         }
                     }
 
                     IconActionButton {
-                        visible: !appController.activeChatIsBroadcast && !appController.activeChatIsGroup && appController.activeChatHasPublicKey
+                        visible: !AppController.activeChatIsBroadcast && !AppController.activeChatIsGroup && AppController.activeChatHasPublicKey
                         implicitWidth: 32
                         implicitHeight: 32
                         iconSize: 15
-                        iconSource: appController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
-                        tooltipText: appController.activeChatVerified ? "Ключ подтверждён • Код безопасности" : "Проверить 6-значный код безопасности (TOFU)"
+                        iconSource: AppController.activeChatVerified ? "qrc:/resources/icons/shield_check.svg" : "qrc:/resources/icons/shield.svg"
+                        tooltipText: AppController.activeChatVerified ? "Ключ подтверждён • Код безопасности" : "Проверить 6-значный код безопасности (TOFU)"
                         onClicked: root.openSafetyCodeRequested()
                     }
 
@@ -732,7 +732,7 @@ Item {
                         implicitHeight: 32
                         iconSize: 15
                         iconSource: "qrc:/resources/icons/folder.svg"
-                        tooltipText: appController.activeChatIsGroup ? "Отправить папку (каталог) всей группе" : "Отправить папку (каталог) с проверкой SHA-256"
+                        tooltipText: AppController.activeChatIsGroup ? "Отправить папку (каталог) всей группе" : "Отправить папку (каталог) с проверкой SHA-256"
                         onClicked: chatFolderDialog.open()
                     }
 
@@ -741,18 +741,18 @@ Item {
                         implicitHeight: 32
                         iconSize: 15
                         iconSource: "qrc:/resources/icons/paperclip.svg"
-                        tooltipText: appController.activeChatIsGroup ? "Отправить файлы всей группе" : "Отправить файлы"
+                        tooltipText: AppController.activeChatIsGroup ? "Отправить файлы всей группе" : "Отправить файлы"
                         onClicked: chatFileDialog.open()
                     }
 
                     IconActionButton {
-                        visible: appController.activeChatIsFriend || appController.activeChatIsGroup
+                        visible: AppController.activeChatIsFriend || AppController.activeChatIsGroup
                         implicitWidth: 32
                         implicitHeight: 32
                         iconSize: 14
                         iconSource: "qrc:/resources/icons/trash.svg"
-                        tooltipText: appController.activeChatIsGroup ? "Удалить группу" : "Удалить из друзей"
-                        onClicked: appController.removeFriend(appController.activeChatId)
+                        tooltipText: AppController.activeChatIsGroup ? "Удалить группу" : "Удалить из друзей"
+                        onClicked: AppController.removeFriend(AppController.activeChatId)
                     }
                 }
 
@@ -865,7 +865,7 @@ Item {
                 Layout.fillHeight: true
 
                 ColumnLayout {
-                    visible: appController.messageModel.count === 0
+                    visible: AppController.messageModel.count === 0
                     anchors.centerIn: parent
                     spacing: 9
 
@@ -891,7 +891,7 @@ Item {
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: appController.activeChatIsBroadcast ? "Общий чат локальной сети" : (appController.activeChatIsGroup ? ("Группа «" + appController.activeChatTitle + "»") : ("Диалог с " + appController.activeChatTitle))
+                        text: AppController.activeChatIsBroadcast ? "Общий чат локальной сети" : (AppController.activeChatIsGroup ? ("Группа «" + AppController.activeChatTitle + "»") : ("Диалог с " + AppController.activeChatTitle))
                         font.family: Theme.fontFamily
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
@@ -918,7 +918,7 @@ Item {
                     clip: true
                     spacing: 5
                     cacheBuffer: 2400
-                    model: appController.messageModel
+                    model: AppController.messageModel
                     ScrollBar.vertical: WinDropScrollBar {}
                     SmoothScrollHelper {
                         id: msgScrollHelper
@@ -926,8 +926,8 @@ Item {
 
                     header: Item {
                         width: messagesListView.width
-                        height: appController.messageModel.count > 0 ? 34 : 0
-                        visible: appController.messageModel.count > 0
+                        height: AppController.messageModel.count > 0 ? 34 : 0
+                        visible: AppController.messageModel.count > 0
 
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -965,9 +965,9 @@ Item {
 
                         readonly property bool isSelected: root.selectedIds.indexOf(model.messageId) >= 0
                         readonly property real maxBubbleWidth: Math.min(420, messagesListView.width * 0.70)
-                        readonly property bool showSenderHeader: !model.isOutgoing && (appController.activeChatIsBroadcast || appController.activeChatIsGroup)
-                        readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && appController.isImagePath(model.filePath, model.content)
-                        readonly property var albumData: (model.isFile && !isImageFile && model.filePath.length > 0) ? appController.albumPreviewInfo(model.filePath) : ({ count: 0, paths: [], names: [] })
+                        readonly property bool showSenderHeader: !model.isOutgoing && (AppController.activeChatIsBroadcast || AppController.activeChatIsGroup)
+                        readonly property bool isImageFile: model.isFile && model.filePath.length > 0 && AppController.isImagePath(model.filePath, model.content)
+                        readonly property var albumData: (model.isFile && !isImageFile && model.filePath.length > 0) ? AppController.albumPreviewInfo(model.filePath) : ({ count: 0, paths: [], names: [] })
                         readonly property bool isPhotoAlbum: albumData && albumData.count >= 2
                         readonly property bool hasReplyQuote: !model.isFile && root.hasReplyHeader(model.content)
                         readonly property string displayBody: hasReplyQuote ? root.replyBodyText(model.content) : model.content
@@ -1074,7 +1074,7 @@ Item {
                                     if (msgRow.isImageFile)
                                         root.openImagePreviewRequested(model.filePath, model.content);
                                     else
-                                        appController.openChatFile(model.filePath, model.content);
+                                        AppController.openChatFile(model.filePath, model.content);
                                 }
                             }
 
@@ -1165,7 +1165,7 @@ Item {
                                         Image {
                                             id: previewImg
                                             anchors.fill: parent
-                                            source: msgRow.isImageFile ? appController.imagePreviewUrl(model.filePath) : ""
+                                            source: msgRow.isImageFile ? AppController.imagePreviewUrl(model.filePath) : ""
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             cache: true
@@ -1210,7 +1210,7 @@ Item {
                                         onPhotoClicked: function(filePath, fileName) {
                                             root.openImagePreviewRequested(filePath, fileName);
                                         }
-                                        onOpenAllClicked: appController.openChatFile(model.filePath, model.content)
+                                        onOpenAllClicked: AppController.openChatFile(model.filePath, model.content)
                                     }
 
                                     Text {
@@ -1311,7 +1311,7 @@ Item {
                                     wrapMode: Text.Wrap
                                     Layout.maximumWidth: msgRow.maxBubbleWidth - 24
                                     onLinkActivated: function (link) {
-                                        appController.openExternalLink(link);
+                                        AppController.openExternalLink(link);
                                     }
 
                                     MouseArea {
@@ -1525,7 +1525,7 @@ Item {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: appController.sendClipboardNow()
+                                onClicked: AppController.sendClipboardNow()
                             }
 
                             ToolTip.visible: clipSendArea.containsMouse
@@ -1545,7 +1545,7 @@ Item {
 
                             Keys.onPressed: function (event) {
                                 if (event.matches(StandardKey.Paste)) {
-                                    if (appController.pasteImageFromClipboard()) {
+                                    if (AppController.pasteImageFromClipboard()) {
                                         event.accepted = true;
                                     }
                                 }
@@ -1555,7 +1555,7 @@ Item {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: appController.activeChatIsBroadcast ? "Сообщение в общий чат..." : (appController.activeChatIsGroup ? ("Написать в группу" + appController.activeChatTitle + "...") : ("Написать " + appController.activeChatTitle + "..."))
+                                text: AppController.activeChatIsBroadcast ? "Сообщение в общий чат..." : (AppController.activeChatIsGroup ? ("Написать в группу" + AppController.activeChatTitle + "...") : ("Написать " + AppController.activeChatTitle + "..."))
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 color: Theme.textMuted

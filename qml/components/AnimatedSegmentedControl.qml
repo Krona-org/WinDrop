@@ -32,7 +32,7 @@ Rectangle {
         }
 
         Behavior on x {
-            enabled: appController.animationsEnabled
+            enabled: AppController.animationsEnabled
             NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
         }
     }
@@ -57,7 +57,7 @@ Rectangle {
                     color: index === root.currentIndex ? "#241407" : Theme.textLight
 
                     Behavior on color {
-                        enabled: appController.animationsEnabled
+                        enabled: AppController.animationsEnabled
                         ColorAnimation { duration: 150 }
                     }
                 }

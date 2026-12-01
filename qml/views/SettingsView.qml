@@ -17,7 +17,7 @@ Item {
     FolderDialog {
         id: downloadFolderDialog
         title: "Выберите папку для сохранения файлов"
-        onAccepted: appController.setDownloadFolderFromUrl(selectedFolder)
+        onAccepted: AppController.setDownloadFolderFromUrl(selectedFolder)
     }
 
     component SettingsCard: Rectangle {
@@ -199,15 +199,15 @@ Item {
                     SettingRow {
                         label: "ID устройства"
                         SettingActionText {
-                            text: appController.myDeviceId + " ⧉"
-                            onClicked: appController.copyDeviceId()
+                            text: AppController.myDeviceId + " ⧉"
+                            onClicked: AppController.copyDeviceId()
                         }
                     }
                     SettingRow {
                         label: "Код-приглашение"
                         SettingActionText {
                             text: "Скопировать WD1"
-                            onClicked: appController.copyInviteCode()
+                            onClicked: AppController.copyInviteCode()
                         }
                     }
                     SettingRow {
@@ -225,13 +225,13 @@ Item {
                         label: "Перенос профиля"
                         SettingActionText {
                             text: "Экспорт .wdv"
-                            onClicked: appController.exportProfileToDownloads()
+                            onClicked: AppController.exportProfileToDownloads()
                         }
                     }
                     SettingRow {
                         label: "Журнал аудита"
                         SettingActionText {
-                            text: "Таблица (" + appController.auditModel.totalCount + ")"
+                            text: "Таблица (" + AppController.auditModel.totalCount + ")"
                             onClicked: root.auditRequested()
                         }
                     }
@@ -239,7 +239,7 @@ Item {
                         label: "Аккаунт"
                         SettingActionText {
                             text: "Сменить / Выйти"
-                            onClicked: appController.lockProfile()
+                            onClicked: AppController.lockProfile()
                         }
                     }
                 }
@@ -251,29 +251,29 @@ Item {
                     SettingRow {
                         label: "Автоприём от друзей"
                         ToggleSwitch {
-                            checked: appController.quickSaveFriends
-                            onToggled: function(on) { appController.quickSaveFriends = on }
+                            checked: AppController.quickSaveFriends
+                            onToggled: function(on) { AppController.quickSaveFriends = on }
                         }
                     }
                     SettingRow {
                         label: "Автоприём от всех (Quick Save)"
                         ToggleSwitch {
-                            checked: appController.quickSave
-                            onToggled: function(on) { appController.quickSave = on }
+                            checked: AppController.quickSave
+                            onToggled: function(on) { AppController.quickSave = on }
                         }
                     }
                     SettingRow {
                         label: "Папка загрузок"
                         SettingActionText {
-                            text: appController.downloadFolder
+                            text: AppController.downloadFolder
                             onClicked: downloadFolderDialog.open()
                         }
                     }
                     SettingRow {
                         label: "Сохранять историю чатов"
                         ToggleSwitch {
-                            checked: appController.saveHistory
-                            onToggled: function(on) { appController.saveHistory = on }
+                            checked: AppController.saveHistory
+                            onToggled: function(on) { AppController.saveHistory = on }
                         }
                     }
                 }
@@ -288,19 +288,19 @@ Item {
                             iconSource: "qrc:/resources/icons/refresh.svg"
                             iconSize: 15
                             tooltipText: "Перезапустить сервер"
-                            onClicked: appController.restartServer()
+                            onClicked: AppController.restartServer()
                         }
                         IconActionButton {
                             iconSource: "qrc:/resources/icons/stop.svg"
                             iconSize: 15
                             tooltipText: "Остановить сервер"
-                            onClicked: appController.stopServer()
+                            onClicked: AppController.stopServer()
                         }
                     }
                     SettingRow {
                         label: "Имя устройства"
                         SettingActionText {
-                            text: appController.deviceAlias
+                            text: AppController.deviceAlias
                             onClicked: root.editAliasRequested()
                         }
                     }
@@ -313,8 +313,8 @@ Item {
                     SettingRow {
                         label: "Анимации"
                         ToggleSwitch {
-                            checked: appController.animationsEnabled
-                            onToggled: function(on) { appController.animationsEnabled = on }
+                            checked: AppController.animationsEnabled
+                            onToggled: function(on) { AppController.animationsEnabled = on }
                         }
                     }
                     SettingRow {

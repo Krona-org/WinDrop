@@ -9,7 +9,7 @@ Item {
     property bool windowMinimized: false
 
     // 0 = Вход, 1 = Новый аккаунт, 2 = Импорт (.wdv)
-    property int authMode: appController.hasExistingProfile ? 0 : 1
+    property int authMode: AppController.hasExistingProfile ? 0 : 1
     property string selectedProfileId: ""
     property bool rememberMe: true
     property bool showPassword: false
@@ -18,8 +18,8 @@ Item {
     property string confirmDeleteId: ""
 
     readonly property bool isWide: root.width >= 720
-    readonly property bool canGoBack: authMode !== 0 && appController.hasExistingProfile
-    readonly property var selectedProfile: findSelectedProfile(appController.profiles, selectedProfileId)
+    readonly property bool canGoBack: authMode !== 0 && AppController.hasExistingProfile
+    readonly property var selectedProfile: findSelectedProfile(AppController.profiles, selectedProfileId)
 
     function goBack() {
         if (canGoBack) {
@@ -38,7 +38,7 @@ Item {
     }
 
     function syncSelectedProfile() {
-        var list = appController.profiles
+        var list = AppController.profiles
         if (!list || list.length === 0) {
             selectedProfileId = ""
             if (authMode === 0) authMode = 1
@@ -60,26 +60,26 @@ Item {
         root.authMode = newMode
         root.confirmDeleteId = ""
         root.showPassword = false
-        appController.clearAuthError()
+        AppController.clearAuthError()
         if (newMode === 1) nameField.forceActiveFocus()
         else if (newMode === 0) passField.forceActiveFocus()
     }
 
     function submitAuth() {
-        appController.clearAuthError()
+        AppController.clearAuthError()
         if (authMode === 0) {
-            if (appController.unlockProfile(selectedProfileId, passField.text, rememberMe)) {
+            if (AppController.unlockProfile(selectedProfileId, passField.text, rememberMe)) {
                 passField.text = ""
                 showPassword = false
             }
         } else if (authMode === 1) {
-            if (appController.createProfile(nameField.text, passField.text, confirmField.text, rememberMe)) {
+            if (AppController.createProfile(nameField.text, passField.text, confirmField.text, rememberMe)) {
                 passField.text = ""
                 confirmField.text = ""
                 showPassword = false
             }
         } else {
-            if (appController.importProfile(importFileUrl, passField.text, rememberMe)) {
+            if (AppController.importProfile(importFileUrl, passField.text, rememberMe)) {
                 passField.text = ""
                 importFileUrl = ""
                 importFileName = ""
@@ -96,14 +96,14 @@ Item {
     }
 
     Connections {
-        target: appController
+        target: AppController
         function onProfilesChanged() {
             root.syncSelectedProfile()
         }
         function onAuthStateChanged() {
             root.syncSelectedProfile()
-            if (!appController.isAuthenticated) {
-                root.authMode = appController.hasExistingProfile ? 0 : 1
+            if (!AppController.isAuthenticated) {
+                root.authMode = AppController.hasExistingProfile ? 0 : 1
                 root.confirmDeleteId = ""
                 root.showPassword = false
             }
@@ -126,7 +126,7 @@ Item {
             var decoded = decodeURIComponent(str)
             var slash = Math.max(decoded.lastIndexOf("/"), decoded.lastIndexOf("\\"))
             root.importFileName = slash >= 0 ? decoded.substring(slash + 1) : decoded
-            appController.clearAuthError()
+            AppController.clearAuthError()
             passField.forceActiveFocus()
         }
     }
@@ -275,7 +275,7 @@ Item {
                                 WindropAutumnLogo {
                                     anchors.centerIn: parent
                                     scale: 0.34
-                                    running: !root.windowMinimized && appController.animationsEnabled
+                                    running: !root.windowMinimized && AppController.animationsEnabled
                                 }
                             }
 
@@ -307,7 +307,7 @@ Item {
 
                         // Список сохранённых аккаунтов (чистые строки без коробок)
                         Text {
-                            visible: appController.profiles.length > 0
+                            visible: AppController.profiles.length > 0
                             text: "ПРОФИЛИ"
                             font.family: Theme.fontFamily
                             font.pixelSize: 10
@@ -318,12 +318,12 @@ Item {
 
                         ListView {
                             id: sideProfilesList
-                            visible: appController.profiles.length > 0
+                            visible: AppController.profiles.length > 0
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
                             spacing: 4
-                            model: appController.profiles
+                            model: AppController.profiles
 
                             delegate: Rectangle {
                                 required property var modelData
@@ -448,7 +448,7 @@ Item {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 if (confirmingDelete) {
-                                                    appController.deleteLocalProfile(modelData.id)
+                                                    AppController.deleteLocalProfile(modelData.id)
                                                     root.confirmDeleteId = ""
                                                 } else {
                                                     root.confirmDeleteId = modelData.id
@@ -461,7 +461,7 @@ Item {
                         }
 
                         Item {
-                            visible: appController.profiles.length === 0
+                            visible: AppController.profiles.length === 0
                             Layout.fillHeight: true
                         }
 
@@ -531,7 +531,7 @@ Item {
 
                         // === МОБИЛЬНЫЙ ПЕРЕКЛЮЧАТЕЛЬ ПРОФИЛЕЙ (круглые аватары + кружок "+") ===
                         Flickable {
-                            visible: !root.isWide && root.authMode === 0 && appController.profiles.length > 1
+                            visible: !root.isWide && root.authMode === 0 && AppController.profiles.length > 1
                             Layout.fillWidth: true
                             Layout.preferredHeight: 74
                             contentWidth: Math.max(width, mobileAvatarRow.implicitWidth)
@@ -545,7 +545,7 @@ Item {
                                 spacing: 14
 
                                 Repeater {
-                                    model: appController.profiles
+                                    model: AppController.profiles
                                     delegate: Item {
                                         required property var modelData
                                         readonly property bool isSel: modelData.id === root.selectedProfileId
@@ -600,7 +600,7 @@ Item {
                                             onClicked: {
                                                 root.selectedProfileId = modelData.id
                                                 root.confirmDeleteId = ""
-                                                appController.clearAuthError()
+                                                AppController.clearAuthError()
                                             }
                                         }
                                     }
@@ -657,7 +657,7 @@ Item {
                             spacing: 8
 
                             Item {
-                                visible: root.isWide || appController.profiles.length <= 1
+                                visible: root.isWide || AppController.profiles.length <= 1
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.preferredWidth: 82
                                 Layout.preferredHeight: 82
@@ -839,7 +839,7 @@ Item {
                                 color: Theme.textBright
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
-                                onTextChanged: appController.clearAuthError()
+                                onTextChanged: AppController.clearAuthError()
                                 onAccepted: passField.forceActiveFocus()
                                 background: Rectangle {
                                     radius: 13
@@ -866,7 +866,7 @@ Item {
                                 color: Theme.textBright
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
-                                onTextChanged: appController.clearAuthError()
+                                onTextChanged: AppController.clearAuthError()
                                 onAccepted: {
                                     if (root.authMode === 1) confirmField.forceActiveFocus()
                                     else root.submitAuth()
@@ -961,7 +961,7 @@ Item {
                                 color: Theme.textBright
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
-                                onTextChanged: appController.clearAuthError()
+                                onTextChanged: AppController.clearAuthError()
                                 onAccepted: root.submitAuth()
                                 background: Rectangle {
                                     radius: 13
@@ -1054,7 +1054,7 @@ Item {
                                 hoverColor: "#FF9A8B"
                                 onClicked: {
                                     if (root.confirmDeleteId === root.selectedProfileId) {
-                                        appController.deleteLocalProfile(root.selectedProfileId)
+                                        AppController.deleteLocalProfile(root.selectedProfileId)
                                         root.confirmDeleteId = ""
                                     } else {
                                         root.confirmDeleteId = root.selectedProfileId
@@ -1065,7 +1065,7 @@ Item {
 
                         // Ошибка авторизации
                         Rectangle {
-                            visible: appController.authError.length > 0
+                            visible: AppController.authError.length > 0
                             Layout.fillWidth: true
                             Layout.preferredHeight: errTxt.implicitHeight + 16
                             radius: 12
@@ -1080,7 +1080,7 @@ Item {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 wrapMode: Text.WordWrap
-                                text: appController.authError
+                                text: AppController.authError
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 color: "#FFA294"
@@ -1125,7 +1125,7 @@ Item {
                             spacing: 14
 
                             TextLinkBtn {
-                                visible: root.authMode !== 0 && appController.hasExistingProfile
+                                visible: root.authMode !== 0 && AppController.hasExistingProfile
                                 label: "← Назад ко входу"
                                 onClicked: root.switchMode(0)
                             }
@@ -1137,7 +1137,7 @@ Item {
                             }
 
                             Rectangle {
-                                visible: (root.authMode === 0) || (root.authMode === 1 && appController.hasExistingProfile)
+                                visible: (root.authMode === 0) || (root.authMode === 1 && AppController.hasExistingProfile)
                                 Layout.preferredWidth: 3
                                 Layout.preferredHeight: 3
                                 radius: 2

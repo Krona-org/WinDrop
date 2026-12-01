@@ -31,7 +31,7 @@ ApplicationWindow {
     function openLightbox(filePath, title) {
         win.lightboxFilePath = filePath;
         win.lightboxTitle = title;
-        win.lightboxSource = appController.imagePreviewUrl(filePath);
+        win.lightboxSource = AppController.imagePreviewUrl(filePath);
         win.lightboxVisible = true;
     }
 
@@ -51,7 +51,7 @@ ApplicationWindow {
         onActivated: win.closeLightbox()
     }
 
-    onCurrentTabChanged: appController.setCurrentTabIndex(currentTab)
+    onCurrentTabChanged: AppController.setCurrentTabIndex(currentTab)
 
     function toggleGroupMember(cid) {
         var list = win.selectedGroupMembers.slice();
@@ -64,7 +64,7 @@ ApplicationWindow {
     }
 
     Connections {
-        target: appController
+        target: AppController
 
         function onNotificationRequested(title, message, isError) {
             notifDialog.titleText = title;
@@ -73,7 +73,7 @@ ApplicationWindow {
         }
 
         function onIncomingPromptChanged() {
-            if (appController.incomingPromptVisible) {
+            if (AppController.incomingPromptVisible) {
                 incomingDialog.open();
             } else {
                 incomingDialog.close();
@@ -94,7 +94,7 @@ ApplicationWindow {
         border.color: isClose ? "#E81123" : Qt.rgba(1, 1, 1, 0.18)
 
         Behavior on color {
-            enabled: appController.animationsEnabled
+            enabled: AppController.animationsEnabled
             ColorAnimation {
                 duration: 120
             }
@@ -286,14 +286,14 @@ ApplicationWindow {
 
             // 2. ЦЕНТРАЛЬНАЯ ОБЛАСТЬ (Вход ИЛИ Чистый мессенджер / Настройки)
             AuthView {
-                visible: !appController.isAuthenticated
+                visible: !AppController.isAuthenticated
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 windowMinimized: win.visibility === Window.Minimized
             }
 
             StackLayout {
-                visible: appController.isAuthenticated
+                visible: AppController.isAuthenticated
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: win.currentTab
@@ -324,7 +324,7 @@ ApplicationWindow {
                 SettingsView {
                     onBackToChatRequested: win.currentTab = 0
                     onEditAliasRequested: {
-                        aliasInput.text = appController.deviceAlias;
+                        aliasInput.text = AppController.deviceAlias;
                         aliasDialog.open();
                         aliasInput.forceActiveFocus();
                     }
@@ -359,11 +359,11 @@ ApplicationWindow {
                         Layout.preferredWidth: 7
                         Layout.preferredHeight: 7
                         radius: 4
-                        color: !appController.isAuthenticated ? Theme.accentOrange : (appController.serverRunning ? Theme.accentMint : "#E85D4A")
+                        color: !AppController.isAuthenticated ? Theme.accentOrange : (AppController.serverRunning ? Theme.accentMint : "#E85D4A")
                     }
 
                     Text {
-                        text: !appController.isAuthenticated ? "Хранилище заблокировано • Локальная криптозащита" : (appController.serverRunning ? ("Онлайн • " + appController.localIp + ":" + appController.serverPort + " • " + appController.myDeviceId) : "Сервер остановлен")
+                        text: !AppController.isAuthenticated ? "Хранилище заблокировано • Локальная криптозащита" : (AppController.serverRunning ? ("Онлайн • " + AppController.localIp + ":" + AppController.serverPort + " • " + AppController.myDeviceId) : "Сервер остановлен")
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         color: Theme.textSecondary
@@ -400,11 +400,11 @@ ApplicationWindow {
         DropArea {
             id: dropArea
             anchors.fill: parent
-            enabled: appController.isAuthenticated
+            enabled: AppController.isAuthenticated
             onDropped: function (drop) {
                 if (drop.hasUrls) {
                     win.currentTab = 0;
-                    appController.sendChatFiles(drop.urls);
+                    AppController.sendChatFiles(drop.urls);
                     drop.acceptProposedAction();
                 }
             }
@@ -469,7 +469,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: appController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
+                            onClicked: AppController.openChatFile(win.lightboxFilePath, win.lightboxTitle)
                         }
                     }
 
@@ -571,7 +571,7 @@ ApplicationWindow {
         titleText: "Создать группу"
         primaryText: "Создать (" + win.selectedGroupMembers.length + ")"
         secondaryText: "Отмена"
-        onAccepted: appController.createGroupChat(groupNameInput.text, win.selectedGroupMembers)
+        onAccepted: AppController.createGroupChat(groupNameInput.text, win.selectedGroupMembers)
 
         Text {
             text: "Название группы"
@@ -617,7 +617,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: 6
                 spacing: 4
-                model: appController.chatModel
+                model: AppController.chatModel
                 ScrollBar.vertical: WinDropScrollBar {}
                 SmoothScrollHelper {}
 
@@ -696,9 +696,9 @@ ApplicationWindow {
         secondaryText: "Отмена"
         onAccepted: {
             if (win.addFriendMode === 0) {
-                appController.addFriendByInviteCode(inviteCodeInput.text);
+                AppController.addFriendByInviteCode(inviteCodeInput.text);
             } else {
-                appController.addFriend(friendNameInput.text, friendIpInput.text);
+                AppController.addFriend(friendNameInput.text, friendIpInput.text);
             }
         }
 
@@ -750,7 +750,7 @@ ApplicationWindow {
                             color: Theme.textBright
                         }
                         Text {
-                            text: "ID: " + appController.myDeviceId + " • Ed25519 + IP"
+                            text: "ID: " + AppController.myDeviceId + " • Ed25519 + IP"
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
                             color: Theme.textSecondary
@@ -771,7 +771,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: appController.copyInviteCode()
+                    onClicked: AppController.copyInviteCode()
                 }
             }
 
@@ -807,7 +807,7 @@ ApplicationWindow {
             spacing: 8
 
             ColumnLayout {
-                visible: appController.deviceModel.count > 0
+                visible: AppController.deviceModel.count > 0
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -823,7 +823,7 @@ ApplicationWindow {
                     spacing: 6
 
                     Repeater {
-                        model: appController.deviceModel
+                        model: AppController.deviceModel
 
                         Rectangle {
                             width: chipRow.implicitWidth + 18
@@ -860,7 +860,7 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    appController.addFriendFromDevice(model.deviceId);
+                                    AppController.addFriendFromDevice(model.deviceId);
                                     addFriendDialog.close();
                                 }
                             }
@@ -910,7 +910,7 @@ ApplicationWindow {
                 placeholderText: "192.168.1.115:8000"
                 placeholderTextColor: Theme.textMuted
                 onAccepted: {
-                    appController.addFriend(friendNameInput.text, friendIpInput.text);
+                    AppController.addFriend(friendNameInput.text, friendIpInput.text);
                     addFriendDialog.close();
                 }
                 background: Rectangle {
@@ -927,16 +927,16 @@ ApplicationWindow {
     GlassDialog {
         id: safetyCodeDialog
         titleText: "Код безопасности (TOFU)"
-        primaryText: appController.activeChatVerified ? "Готово" : "Подтвердить ключ"
+        primaryText: AppController.activeChatVerified ? "Готово" : "Подтвердить ключ"
         secondaryText: "Закрыть"
-        showSecondary: !appController.activeChatVerified
+        showSecondary: !AppController.activeChatVerified
         onAccepted: {
-            if (!appController.activeChatVerified)
-                appController.verifyActiveChatFriend();
+            if (!AppController.activeChatVerified)
+                AppController.verifyActiveChatFriend();
         }
 
         Text {
-            text: "Сверьте этот 6-значный код с «" + appController.activeChatTitle + "». Если числа совпадают, ключ подлинный."
+            text: "Сверьте этот 6-значный код с «" + AppController.activeChatTitle + "». Если числа совпадают, ключ подлинный."
             font.family: Theme.fontFamily
             font.pixelSize: 13
             color: Theme.textLight
@@ -950,23 +950,23 @@ ApplicationWindow {
             radius: 14
             color: Qt.rgba(1, 1, 1, 0.05)
             border.width: 1
-            border.color: appController.activeChatVerified ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.45) : Theme.glassBorderHover
+            border.color: AppController.activeChatVerified ? Qt.rgba(116 / 255, 212 / 255, 192 / 255, 0.45) : Theme.glassBorderHover
 
             ColumnLayout {
                 anchors.centerIn: parent
                 spacing: 2
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: appController.activeChatSafetyCode
+                    text: AppController.activeChatSafetyCode
                     font.family: Theme.fontFamily
                     font.pixelSize: 26
                     font.weight: Font.Bold
                     font.letterSpacing: 3
-                    color: appController.activeChatVerified ? Theme.accentMint : Theme.accentGold
+                    color: AppController.activeChatVerified ? Theme.accentMint : Theme.accentGold
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: "Device ID: " + appController.activeChatDeviceId
+                    text: "Device ID: " + AppController.activeChatDeviceId
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
                     color: Theme.textSecondary
@@ -981,7 +981,7 @@ ApplicationWindow {
         titleText: "Имя устройства"
         primaryText: "Сохранить"
         secondaryText: "Отмена"
-        onAccepted: appController.deviceAlias = aliasInput.text
+        onAccepted: AppController.deviceAlias = aliasInput.text
 
         TextField {
             id: aliasInput
@@ -991,7 +991,7 @@ ApplicationWindow {
             font.family: Theme.fontFamily
             font.pixelSize: 14
             onAccepted: {
-                appController.deviceAlias = aliasInput.text;
+                AppController.deviceAlias = aliasInput.text;
                 aliasDialog.close();
             }
             background: Rectangle {
@@ -1010,11 +1010,11 @@ ApplicationWindow {
         primaryText: "Принять"
         secondaryText: "Отклонить"
         closePolicy: Popup.NoAutoClose
-        onAccepted: appController.respondIncomingTransfer(true)
-        onRejected: appController.respondIncomingTransfer(false)
+        onAccepted: AppController.respondIncomingTransfer(true)
+        onRejected: AppController.respondIncomingTransfer(false)
 
         Text {
-            text: "Пользователь «" + appController.incomingSender + "» хочет отправить вам файл:"
+            text: "Пользователь «" + AppController.incomingSender + "» хочет отправить вам файл:"
             font.family: Theme.fontFamily
             font.pixelSize: 14
             color: Theme.textLight
@@ -1036,7 +1036,7 @@ ApplicationWindow {
                 anchors.margins: 10
                 spacing: 4
                 Text {
-                    text: appController.incomingFileName
+                    text: AppController.incomingFileName
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
@@ -1045,7 +1045,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                 }
                 Text {
-                    text: "Размер: " + appController.incomingFileSize
+                    text: "Размер: " + AppController.incomingFileSize
                     font.family: Theme.fontFamily
                     font.pixelSize: 13
                     color: Theme.accentGold
