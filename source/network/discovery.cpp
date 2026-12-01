@@ -73,26 +73,24 @@ QByteArray DiscoveryService::buildBeaconPacket() const {
     const QString iconLabel = QStringLiteral("PC");
 #endif
 
-    if (!m_myDeviceId.isEmpty() && !m_myPublicKey.isEmpty() && !m_myPrivateKey.isEmpty()) {
-        const QString pubB64 =
-            QString::fromLatin1(m_myPublicKey.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
-        const qint64 ts = QDateTime::currentSecsSinceEpoch();
-
-        const QString core = QStringLiteral("WINDROP2|%1|%2|%3|%4|%5|%6|%7|%8")
-                                 .arg(safeAlias, m_myIp)
-                                 .arg(m_myPort)
-                                 .arg(osLabel, iconLabel, m_myDeviceId, pubB64)
-                                 .arg(ts);
-        const QByteArray coreUtf8 = core.toUtf8();
-        const QByteArray sig = WinDrop::Security::CryptoEngine::signData(m_myPrivateKey, coreUtf8);
-        const QByteArray sigB64 = sig.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
-
-        return coreUtf8 + "|" + sigB64;
+    if (m_myDeviceId.isEmpty() || m_myPublicKey.isEmpty() || m_myPrivateKey.isEmpty()) {
+        return {};
     }
 
-    const QString legacy =
-        QStringLiteral("WINDROP|%1|%2|%3|%4|%5").arg(safeAlias, m_myIp).arg(m_myPort).arg(osLabel, iconLabel);
-    return legacy.toUtf8();
+    const QString pubB64 =
+        QString::fromLatin1(m_myPublicKey.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+    const qint64 ts = QDateTime::currentSecsSinceEpoch();
+
+    const QString core = QStringLiteral("WINDROP2|%1|%2|%3|%4|%5|%6|%7|%8")
+                             .arg(safeAlias, m_myIp)
+                             .arg(m_myPort)
+                             .arg(osLabel, iconLabel, m_myDeviceId, pubB64)
+                             .arg(ts);
+    const QByteArray coreUtf8 = core.toUtf8();
+    const QByteArray sig = WinDrop::Security::CryptoEngine::signData(m_myPrivateKey, coreUtf8);
+    const QByteArray sigB64 = sig.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals);
+
+    return coreUtf8 + "|" + sigB64;
 }
 
 void DiscoveryService::sendBeaconNow() {
@@ -100,6 +98,8 @@ void DiscoveryService::sendBeaconNow() {
         return;
 
     const QByteArray data = buildBeaconPacket();
+    if (data.isEmpty())
+        return;
     const quint16 port = static_cast<quint16>(DISCOVERY_PORT);
 
     // 1. Общий широковещательный адрес 255.255.255.255
@@ -211,36 +211,6 @@ void DiscoveryService::onReadyRead() {
                     QStringLiteral("AUTH"), QStringLiteral("WARN"), ip,
                     QStringLiteral("Отброшен UDP-маяк с невалидной подписью Ed25519 (заявлен %1)").arg(peerDeviceId));
             }
-        } else if (raw.startsWith(QStringLiteral("WINDROP|"))) {
-            const QStringList parts = raw.split('|');
-            if (parts.size() < 6)
-                continue;
-
-            const QString alias = parts[1];
-            const QString ip = hasValidSenderIp ? senderIp : parts[2];
-            const int port = parts[3].toInt();
-            const QString osType = parts[4];
-            const QString icon = parts[5];
-
-            const bool isSelf = (ip == m_myIp && port == m_myPort);
-            if (isSelf)
-                continue;
-
-            const QString key = QStringLiteral("%1:%2").arg(ip).arg(port);
-            const qint64 now = QDateTime::currentMSecsSinceEpoch();
-
-            DeviceItem item;
-            item.id = key;
-            item.alias = alias;
-            item.ip = ip;
-            item.deviceType = osType;
-            item.icon = icon;
-            item.isOnline = true;
-            item.isSelected = false;
-            item.signatureVerified = false;
-
-            m_nodes[key] = {item, now};
-            notifyDevices();
         }
     }
 }

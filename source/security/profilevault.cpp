@@ -33,11 +33,6 @@ QString ProfileVault::rememberedSessionPath() {
     return dir + QStringLiteral("/session_auto.wdv");
 }
 
-QString ProfileVault::legacyVaultPath() {
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return dir + QStringLiteral("/windrop_vault_v2.wdv");
-}
-
 QByteArray ProfileVault::deviceBindingKey() {
     QByteArray hw = QSysInfo::machineUniqueId();
     if (hw.isEmpty()) {
@@ -46,20 +41,7 @@ QByteArray ProfileVault::deviceBindingKey() {
     return CryptoEngine::sha256(hw + QByteArrayLiteral("|WinDropAutoLoginV1"));
 }
 
-void ProfileVault::migrateLegacyVaultIfNeeded() {
-    const QString legacy = legacyVaultPath();
-    if (!QFile::exists(legacy)) return;
-
-    const QString targetId = QStringLiteral("default");
-    const QString targetPath = profileFilePath(targetId);
-    if (!QFile::exists(targetPath)) {
-        QFile::rename(legacy, targetPath);
-        upsertProfileIndex({targetId, QStringLiteral("Основной профиль"), QString()});
-    }
-}
-
 std::vector<ProfileSummary> ProfileVault::listProfiles() {
-    migrateLegacyVaultIfNeeded();
     std::vector<ProfileSummary> result;
 
     QFile f(indexFilePath());
@@ -290,7 +272,6 @@ bool ProfileVault::unlockProfile(const QString &profileId,
                                  const QString &password,
                                  bool rememberMe,
                                  QString &outError) {
-    migrateLegacyVaultIfNeeded();
     QString targetId = profileId;
     if (targetId.isEmpty()) {
         const auto list = listProfiles();
@@ -336,8 +317,6 @@ bool ProfileVault::unlockProfile(const QString &profileId,
 }
 
 bool ProfileVault::tryAutoLogin() {
-    migrateLegacyVaultIfNeeded();
-
     QFile sf(rememberedSessionPath());
     if (!sf.open(QIODevice::ReadOnly)) return false;
     const QByteArray wrapped = sf.readAll();
