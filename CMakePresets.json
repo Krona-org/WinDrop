@@ -67,10 +67,10 @@
     },
     {
       "name": "android",
-      "displayName": "Build Android arm64-v8a",
+      "displayName": "Build Android arm64-v8a APK",
       "configurePreset": "android",
       "targets": [
-        "WinDrop"
+        "apk"
       ],
       "jobs": 8
     }
