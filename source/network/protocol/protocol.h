@@ -12,8 +12,8 @@
 namespace WinDrop::Net {
 
 constexpr uint16_t PROTOCOL_MAGIC = 0x5744;
-constexpr uint8_t PROTOCOL_VERSION = 3; // Кроссплатформенный UTF-8 протокол + senderDeviceId
-constexpr int DEFAULT_PORT = 8000;
+constexpr uint8_t PROTOCOL_VERSION = 3;                     // Кроссплатформенный UTF-8 протокол + senderDeviceId
+constexpr int DEFAULT_PORT = 8000;                          // Порт по умолчанию
 constexpr size_t CHUNK_SIZE = 512 * 1024;                   // 512 КБ чанк (высокая пропускная способность LAN/Wi-Fi)
 constexpr int SOCKET_BUFFER_SIZE = 4 * 1024 * 1024;         // 4 МБ системный буфер TCP-сокета
 constexpr uint64_t PIPELINE_WINDOW_BYTES = 2 * 1024 * 1024; // 2 МБ окно непрерывной подачи без пауз
