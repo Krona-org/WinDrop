@@ -414,696 +414,775 @@ QString Server::getLocalIpAddress() {
     return fallback;
 }
 
-void Server::handleClientDescriptor(qintptr socketDescriptor) {
-    QTcpSocket socket;
-    if (!socket.setSocketDescriptor(socketDescriptor)) {
-        return;
-    }
-    tuneServerSocket(socket);
+namespace {
 
-    QString clientIp = socket.peerAddress().toString();
-    if (clientIp.startsWith(QStringLiteral("::ffff:"))) {
-        clientIp = clientIp.mid(7);
-    }
-
-    emit clientConnected(clientIp);
-    WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("NETWORK"), QStringLiteral("INFO"), clientIp,
-                                                QStringLiteral("Входящее TCP-подключение клиента"));
-
+struct FileTransferState {
     QFile targetFile;
     AsyncFileWriter asyncWriter;
-    uint64_t expectedFileSize = 0;
-    uint64_t currentReceivedBytes = 0;
-    QString currentFileName;
-    QString currentSenderName;
-    QString currentSenderDeviceId;
-    QString currentTargetPath;
+    uint64_t expectedBytes = 0;
+    uint64_t receivedBytes = 0;
+    QString fileName;
+    QString senderName;
+    QString senderDeviceId;
+    QString targetPath;
+    QString partPath;
+};
+
+struct FolderTransferState {
+    bool active = false;
+    QString name;
+    QString rootPath;
+    QString senderName;
+    QString senderDeviceId;
+    uint64_t expectedBytes = 0;
+    uint64_t receivedBytes = 0;
+    uint32_t expectedFiles = 0;
+    uint32_t verifiedFiles = 0;
+    uint32_t corruptedFiles = 0;
+    QCryptographicHash rootHasher{QCryptographicHash::Sha256};
+
+    QFile currentFile;
+    QString currentRelPath;
+    QString currentFinalPath;
     QString currentPartPath;
-    uint64_t currentTransferId = 0;
-    bool transferSessionOpen = false;
-    QElapsedTimer uiProgressTimer;
-    std::vector<uint8_t> controlPayload;
+    QCryptographicHash fileHasher{QCryptographicHash::Sha256};
 
-    auto releaseActivePart = [&]() {
-        if (!currentPartPath.isEmpty()) {
-            std::lock_guard<std::mutex> lock(m_pathMutex);
-            m_activePartPaths.erase(currentPartPath);
+    void abortCurrentFile() {
+        if (currentFile.isOpen()) {
+            currentFile.close();
+            QFile::remove(currentPartPath);
         }
-    };
+    }
+};
 
-    // Состояние потокового приёма каталога (FolderSendRequest .. FolderTransferEnd)
-    bool folderActive = false;
-    QString folderName;
-    QString folderRootPath;
-    QString folderSenderName;
-    QString folderSenderDeviceId;
-    uint64_t folderExpectedBytes = 0;
-    uint64_t folderReceivedBytes = 0;
-    uint32_t folderExpectedFiles = 0;
-    uint32_t folderVerifiedFiles = 0;
-    uint32_t folderCorruptedFiles = 0;
-    QCryptographicHash folderRootHasher(QCryptographicHash::Sha256);
+} // namespace
 
-    QFile folderCurrentFile;
-    QString folderCurrentRelPath;
-    QString folderCurrentFinalPath;
-    QString folderCurrentPartPath;
-    QCryptographicHash folderFileHasher(QCryptographicHash::Sha256);
+class Server::ClientSession {
+  public:
+    ClientSession(Server &server, qintptr socketDescriptor)
+        : m_server(server), m_socketDescriptor(socketDescriptor) {}
 
-    while (m_isRunning.load() && socket.state() == QAbstractSocket::ConnectedState) {
-        PacketHeader header{};
-        if (!receiveExact(socket, &header, sizeof(header), m_isRunning)) {
-            break;
+    void run() {
+        if (!m_socket.setSocketDescriptor(m_socketDescriptor)) {
+            return;
+        }
+        tuneServerSocket(m_socket);
+
+        m_clientIp = m_socket.peerAddress().toString();
+        if (m_clientIp.startsWith(QStringLiteral("::ffff:"))) {
+            m_clientIp = m_clientIp.mid(7);
         }
 
-        if (header.magic != PROTOCOL_MAGIC || header.payloadSize > MAX_PACKET_PAYLOAD) {
-            break;
-        }
+        emit m_server.clientConnected(m_clientIp);
+        WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("NETWORK"), QStringLiteral("INFO"), m_clientIp,
+                                                    QStringLiteral("Входящее TCP-подключение клиента"));
 
-        // Быстрый путь для FileDataChunk: читаем напрямую в переиспользуемый блок AsyncFileWriter (0 аллокаций!)
-        if (header.type == PacketType::FileDataChunk) {
-            if (!targetFile.isOpen())
+        while (m_server.m_isRunning.load() && m_socket.state() == QAbstractSocket::ConnectedState) {
+            PacketHeader header{};
+            if (!receiveExact(m_socket, &header, sizeof(header), m_server.m_isRunning)) {
                 break;
-            if (header.payloadSize == 0)
+            }
+            if (header.magic != PROTOCOL_MAGIC || header.payloadSize > MAX_PACKET_PAYLOAD) {
+                break;
+            }
+
+            // Быстрый путь для FileDataChunk: читаем напрямую в переиспользуемый блок AsyncFileWriter (0 аллокаций)
+            if (header.type == PacketType::FileDataChunk) {
+                if (!handleFileDataChunk(header)) {
+                    break;
+                }
                 continue;
-            auto blk = asyncWriter.acquireBlock(static_cast<size_t>(header.payloadSize));
-            if (!receiveExact(socket, blk.buf.data(), static_cast<size_t>(header.payloadSize), m_isRunning)) {
-                asyncWriter.releaseUnused(std::move(blk));
+            }
+
+            m_controlPayload.resize(static_cast<size_t>(header.payloadSize));
+            if (header.payloadSize > 0 &&
+                !receiveExact(m_socket, m_controlPayload.data(), m_controlPayload.size(), m_server.m_isRunning)) {
                 break;
             }
-            if (targetFile.isOpen() && header.payloadSize >= sizeof(ChunkHeader)) {
-                ChunkHeader ch{};
-                std::memcpy(&ch, blk.buf.data(), sizeof(ChunkHeader));
-                const size_t avail = static_cast<size_t>(header.payloadSize) - sizeof(ChunkHeader);
-                const size_t dataLen = std::min<size_t>(ch.chunkSize, avail);
-                blk.offset = sizeof(ChunkHeader);
-                blk.len = dataLen;
-                asyncWriter.enqueueBlock(std::move(blk));
 
-                currentReceivedBytes += static_cast<uint64_t>(dataLen);
-                if (uiProgressTimer.elapsed() >= 80 || currentReceivedBytes >= expectedFileSize) {
-                    emit fileTransferProgress(currentFileName, currentReceivedBytes, expectedFileSize);
-                    if (transferSessionOpen) {
-                        emit transferSessionProgress(currentTransferId, currentFileName, currentReceivedBytes,
-                                                     expectedFileSize);
-                    }
-                    uiProgressTimer.restart();
+            if (!dispatchPacket(header, m_controlPayload)) {
+                break;
+            }
+        }
+
+        cleanup();
+    }
+
+  private:
+    Server &m_server;
+    qintptr m_socketDescriptor = 0;
+    QTcpSocket m_socket;
+    QString m_clientIp;
+
+    FileTransferState m_file;
+    FolderTransferState m_folder;
+    uint64_t m_currentTransferId = 0;
+    bool m_transferSessionOpen = false;
+    QElapsedTimer m_uiProgressTimer;
+    std::vector<uint8_t> m_controlPayload;
+
+    void releaseActivePart() {
+        if (!m_file.partPath.isEmpty()) {
+            std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+            m_server.m_activePartPaths.erase(m_file.partPath);
+        }
+    }
+
+    void emitFolderProgressIfNeeded() {
+        if (m_uiProgressTimer.elapsed() < 80) {
+            return;
+        }
+        const uint64_t denom = std::max<uint64_t>(1, m_folder.expectedBytes);
+        const QString dirLabel = QStringLiteral("📁 %1 (%2/%3)")
+                                     .arg(m_folder.name)
+                                     .arg(m_folder.verifiedFiles)
+                                     .arg(m_folder.expectedFiles);
+        emit m_server.fileTransferProgress(dirLabel, std::min(m_folder.receivedBytes, denom), denom);
+        if (m_transferSessionOpen) {
+            emit m_server.transferSessionProgress(m_currentTransferId, dirLabel,
+                                                  std::min(m_folder.receivedBytes, denom), denom);
+        }
+        m_uiProgressTimer.restart();
+    }
+
+    bool dispatchPacket(const PacketHeader &header, const std::vector<uint8_t> &payload) {
+        switch (header.type) {
+        case PacketType::FileSendRequest:
+            return handleFileSendRequest(payload);
+        case PacketType::FileTransferEnd:
+            handleFileTransferEnd();
+            return true;
+        case PacketType::FolderSendRequest:
+            return handleFolderSendRequest(payload);
+        case PacketType::FolderDirEntry:
+            handleFolderDirEntry(payload);
+            return true;
+        case PacketType::FolderSmallBatch:
+            handleFolderSmallBatch(payload);
+            return true;
+        case PacketType::FolderFileBegin:
+            handleFolderFileBegin(payload);
+            return true;
+        case PacketType::FolderFileChunk:
+            handleFolderFileChunk(payload);
+            return true;
+        case PacketType::FolderFileEnd:
+            handleFolderFileEnd(payload);
+            return true;
+        case PacketType::FolderTransferEnd:
+            handleFolderTransferEnd(payload);
+            return true;
+        case PacketType::TextMessage:
+            handleTextMessage(header, payload);
+            return true;
+        case PacketType::Disconnect:
+            return false;
+        default:
+            return true;
+        }
+    }
+
+    bool handleFileDataChunk(const PacketHeader &header) {
+        if (!m_file.targetFile.isOpen()) {
+            return false;
+        }
+        if (header.payloadSize == 0) {
+            return true;
+        }
+        auto blk = m_file.asyncWriter.acquireBlock(static_cast<size_t>(header.payloadSize));
+        if (!receiveExact(m_socket, blk.buf.data(), static_cast<size_t>(header.payloadSize), m_server.m_isRunning)) {
+            m_file.asyncWriter.releaseUnused(std::move(blk));
+            return false;
+        }
+        if (m_file.targetFile.isOpen() && header.payloadSize >= sizeof(ChunkHeader)) {
+            ChunkHeader ch{};
+            std::memcpy(&ch, blk.buf.data(), sizeof(ChunkHeader));
+            const size_t avail = static_cast<size_t>(header.payloadSize) - sizeof(ChunkHeader);
+            const size_t dataLen = std::min<size_t>(ch.chunkSize, avail);
+            blk.offset = sizeof(ChunkHeader);
+            blk.len = dataLen;
+            m_file.asyncWriter.enqueueBlock(std::move(blk));
+
+            m_file.receivedBytes += static_cast<uint64_t>(dataLen);
+            if (m_uiProgressTimer.elapsed() >= 80 || m_file.receivedBytes >= m_file.expectedBytes) {
+                emit m_server.fileTransferProgress(m_file.fileName, m_file.receivedBytes, m_file.expectedBytes);
+                if (m_transferSessionOpen) {
+                    emit m_server.transferSessionProgress(m_currentTransferId, m_file.fileName, m_file.receivedBytes,
+                                                          m_file.expectedBytes);
                 }
+                m_uiProgressTimer.restart();
+            }
+        } else {
+            m_file.asyncWriter.releaseUnused(std::move(blk));
+        }
+        return true;
+    }
+
+    bool handleFileSendRequest(const std::vector<uint8_t> &payload) {
+        if (payload.size() < sizeof(FileInfoPayload) - 24) {
+            return true;
+        }
+        FileInfoPayload info{};
+        std::memcpy(&info, payload.data(), std::min(payload.size(), sizeof(info)));
+
+        m_file.fileName = QFileInfo(QString::fromUtf8(info.fileName)).fileName();
+        if (m_file.fileName.isEmpty()) {
+            m_file.fileName = QStringLiteral("received_file");
+        }
+        m_file.expectedBytes = info.fileSize;
+        m_file.receivedBytes = 0;
+        m_file.senderName = QString::fromUtf8(info.senderName);
+        m_file.senderDeviceId = QString::fromUtf8(info.senderDeviceId);
+
+        bool accepted = true;
+        if (!m_server.m_quickSave && m_server.m_confirmCallback) {
+            accepted = m_server.m_confirmCallback(m_file.fileName, m_file.expectedBytes, m_file.senderName, m_clientIp,
+                                                  m_file.senderDeviceId);
+        }
+
+        uint64_t resumeOffset = 0;
+        uint64_t assignedTransferId = 0;
+        if (accepted) {
+            releaseActivePart();
+            assignedTransferId = m_server.m_nextTransferId.fetch_add(1);
+            const QString senderTag =
+                sanitizeSenderTag(m_file.senderDeviceId.isEmpty() ? m_clientIp : m_file.senderDeviceId);
+
+            std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+            QDir().mkpath(m_server.m_downloadFolder);
+            m_file.targetPath = QDir(m_server.m_downloadFolder).filePath(m_file.fileName);
+
+            const QString scopedPart =
+                QDir(m_server.m_downloadFolder)
+                    .filePath(QStringLiteral("%1.%2.wdpart").arg(m_file.fileName, senderTag));
+
+            if (m_server.m_activePartPaths.count(scopedPart) == 0) {
+                m_file.partPath = scopedPart;
             } else {
-                asyncWriter.releaseUnused(std::move(blk));
+                m_file.partPath = QDir(m_server.m_downloadFolder)
+                                      .filePath(QStringLiteral("%1.%2.%3.wdpart")
+                                                    .arg(m_file.fileName, senderTag)
+                                                    .arg(assignedTransferId));
             }
-            continue;
+            m_server.m_activePartPaths.insert(m_file.partPath);
+
+            QFileInfo partFi(m_file.partPath);
+            if (partFi.exists() && partFi.isFile()) {
+                const uint64_t partSz = static_cast<uint64_t>(std::max<qint64>(0, partFi.size()));
+                if (partSz > 0 && partSz < m_file.expectedBytes) {
+                    resumeOffset = partSz;
+                }
+            }
         }
 
-        controlPayload.resize(static_cast<size_t>(header.payloadSize));
-        if (header.payloadSize > 0) {
-            if (!receiveExact(socket, controlPayload.data(), controlPayload.size(), m_isRunning)) {
-                break;
+        Packet resp(PacketType::FileSendResponse);
+        resp.header.reserved = accepted ? 1 : 0;
+        FileSendResponsePayload respPayload{};
+        respPayload.resumeOffset = resumeOffset;
+        resp.setPayload({reinterpret_cast<const uint8_t *>(&respPayload), sizeof(respPayload)});
+        auto respBytes = resp.serialize();
+        sendAll(m_socket, respBytes.data(), respBytes.size());
+
+        if (!accepted) {
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("WARN"), m_clientIp,
+                QStringLiteral("Отклонён входящий файл «%1» от %2 (%3 байт)")
+                    .arg(m_file.fileName, m_file.senderName)
+                    .arg(m_file.expectedBytes));
+            return false;
+        }
+
+        WinDrop::Audit::AuditLogger::instance().log(
+            QStringLiteral("TRANSFER"), QStringLiteral("INFO"), m_clientIp,
+            resumeOffset > 0
+                ? QStringLiteral("Докачка файла «%1» от %2 с %3 / %4 байт")
+                      .arg(m_file.fileName, m_file.senderName)
+                      .arg(resumeOffset)
+                      .arg(m_file.expectedBytes)
+                : QStringLiteral("Приём файла «%1» от %2 (%3 байт, %4)")
+                      .arg(m_file.fileName, m_file.senderName)
+                      .arg(m_file.expectedBytes)
+                      .arg(m_server.m_quickSave ? QStringLiteral("Quick Save") : QStringLiteral("подтверждён")));
+
+        m_currentTransferId = assignedTransferId;
+        m_transferSessionOpen = true;
+        emit m_server.fileTransferStarted(m_file.fileName, m_file.expectedBytes, m_file.senderName);
+        emit m_server.transferSessionStarted(m_currentTransferId, m_file.fileName, m_file.expectedBytes,
+                                             m_file.senderName);
+
+        m_file.asyncWriter.stopAndJoin();
+        if (m_file.targetFile.isOpen()) {
+            m_file.targetFile.close();
+        }
+        m_file.targetFile.setFileName(m_file.partPath);
+
+        bool opened = false;
+        if (resumeOffset > 0) {
+            opened = m_file.targetFile.open(QIODevice::ReadWrite) &&
+                     m_file.targetFile.seek(static_cast<qint64>(resumeOffset));
+            if (!opened) {
+                if (m_file.targetFile.isOpen()) {
+                    m_file.targetFile.close();
+                }
+                resumeOffset = 0;
             }
         }
-        const auto &payload = controlPayload;
+        if (!opened) {
+            opened = m_file.targetFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        }
+        if (!opened) {
+            releaseActivePart();
+            const QString fallbackDir =
+                QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/Downloads");
+            std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+            QDir().mkpath(fallbackDir);
+            m_file.targetPath = QDir(fallbackDir).filePath(m_file.fileName);
+            m_file.partPath = QDir(fallbackDir)
+                                  .filePath(QStringLiteral("%1.%2.wdpart").arg(m_file.fileName).arg(m_currentTransferId));
+            m_server.m_activePartPaths.insert(m_file.partPath);
+            m_file.targetFile.setFileName(m_file.partPath);
+            (void)m_file.targetFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            resumeOffset = 0;
+        }
 
-        if (header.type == PacketType::FileSendRequest) {
-            if (payload.size() >= sizeof(FileInfoPayload) - 24) {
-                FileInfoPayload info{};
-                std::memcpy(&info, payload.data(), std::min(payload.size(), sizeof(info)));
+        m_file.receivedBytes = resumeOffset;
+        if (resumeOffset > 0) {
+            emit m_server.fileTransferProgress(m_file.fileName, m_file.receivedBytes, m_file.expectedBytes);
+            emit m_server.transferSessionProgress(m_currentTransferId, m_file.fileName, m_file.receivedBytes,
+                                                  m_file.expectedBytes);
+        }
+        m_uiProgressTimer.start();
+        m_file.asyncWriter.start(&m_file.targetFile);
+        return true;
+    }
 
-                currentFileName = QFileInfo(QString::fromUtf8(info.fileName)).fileName();
-                if (currentFileName.isEmpty())
-                    currentFileName = QStringLiteral("received_file");
-                expectedFileSize = info.fileSize;
-                currentReceivedBytes = 0;
-                currentSenderName = QString::fromUtf8(info.senderName);
-                currentSenderDeviceId = QString::fromUtf8(info.senderDeviceId);
-                const QString &sender = currentSenderName;
+    void handleFileTransferEnd() {
+        m_file.asyncWriter.stopAndJoin();
+        if (!m_file.targetFile.isOpen()) {
+            return;
+        }
+        m_file.targetFile.flush();
+        m_file.targetFile.close();
 
-                bool accepted = true;
-                if (!m_quickSave && m_confirmCallback) {
-                    accepted =
-                        m_confirmCallback(currentFileName, expectedFileSize, sender, clientIp, currentSenderDeviceId);
-                }
-
-                // Поддержка докачки (Resume) + защита от коллизий при одновременном приёме от разных отправителей:
-                // каждый отправитель пишет в свой изолированный .wdpart, а при совпадении имён файл получает суффикс
-                // (2), (3)...
-                uint64_t resumeOffset = 0;
-                uint64_t assignedTransferId = 0;
-                if (accepted) {
-                    releaseActivePart();
-                    assignedTransferId = m_nextTransferId.fetch_add(1);
-                    const QString senderTag =
-                        sanitizeSenderTag(currentSenderDeviceId.isEmpty() ? clientIp : currentSenderDeviceId);
-
-                    std::lock_guard<std::mutex> lock(m_pathMutex);
-                    QDir().mkpath(m_downloadFolder);
-                    currentTargetPath = QDir(m_downloadFolder).filePath(currentFileName);
-
-                    const QString scopedPart =
-                        QDir(m_downloadFolder).filePath(QStringLiteral("%1.%2.wdpart").arg(currentFileName, senderTag));
-                    const QString legacyPart = currentTargetPath + QStringLiteral(".wdpart");
-
-                    QString chosenPart;
-                    if (m_activePartPaths.count(scopedPart) == 0 && QFileInfo::exists(scopedPart)) {
-                        chosenPart = scopedPart;
-                    } else if (m_activePartPaths.count(legacyPart) == 0 && QFileInfo::exists(legacyPart)) {
-                        chosenPart = legacyPart;
-                    } else if (m_activePartPaths.count(scopedPart) == 0) {
-                        chosenPart = scopedPart;
-                    } else {
-                        // Тот же отправитель параллельно шлёт одноимённый файл — выделяем отдельный .wdpart
-                        chosenPart = QDir(m_downloadFolder)
-                                         .filePath(QStringLiteral("%1.%2.%3.wdpart")
-                                                       .arg(currentFileName, senderTag)
-                                                       .arg(assignedTransferId));
-                    }
-
-                    currentPartPath = chosenPart;
-                    m_activePartPaths.insert(currentPartPath);
-
-                    QFileInfo partFi(currentPartPath);
-                    if (partFi.exists() && partFi.isFile()) {
-                        const uint64_t partSz = static_cast<uint64_t>(std::max<qint64>(0, partFi.size()));
-                        if (partSz > 0 && partSz < expectedFileSize) {
-                            resumeOffset = partSz;
-                        }
-                    }
-                }
-
-                Packet resp(PacketType::FileSendResponse);
-                resp.header.reserved = accepted ? 1 : 0;
-                FileSendResponsePayload respPayload{};
-                respPayload.resumeOffset = resumeOffset;
-                resp.setPayload({reinterpret_cast<const uint8_t *>(&respPayload), sizeof(respPayload)});
-                auto respBytes = resp.serialize();
-                sendAll(socket, respBytes.data(), respBytes.size());
-
-                if (!accepted) {
-                    WinDrop::Audit::AuditLogger::instance().log(
-                        QStringLiteral("TRANSFER"), QStringLiteral("WARN"), clientIp,
-                        QStringLiteral("Отклонён входящий файл «%1» от %2 (%3 байт)")
-                            .arg(currentFileName, sender)
-                            .arg(expectedFileSize));
-                    break;
-                }
-
-                WinDrop::Audit::AuditLogger::instance().log(
-                    QStringLiteral("TRANSFER"), QStringLiteral("INFO"), clientIp,
-                    resumeOffset > 0
-                        ? QStringLiteral("Докачка файла «%1» от %2 с %3 / %4 байт")
-                              .arg(currentFileName, sender)
-                              .arg(resumeOffset)
-                              .arg(expectedFileSize)
-                        : QStringLiteral("Приём файла «%1» от %2 (%3 байт, %4)")
-                              .arg(currentFileName, sender)
-                              .arg(expectedFileSize)
-                              .arg(m_quickSave ? QStringLiteral("Quick Save") : QStringLiteral("подтверждён")));
-
-                currentTransferId = assignedTransferId;
-                transferSessionOpen = true;
-                emit fileTransferStarted(currentFileName, expectedFileSize, sender);
-                emit transferSessionStarted(currentTransferId, currentFileName, expectedFileSize, sender);
-
-                asyncWriter.stopAndJoin();
-                if (targetFile.isOpen())
-                    targetFile.close();
-                targetFile.setFileName(currentPartPath);
-
-                bool opened = false;
-                if (resumeOffset > 0) {
-                    opened =
-                        targetFile.open(QIODevice::ReadWrite) && targetFile.seek(static_cast<qint64>(resumeOffset));
-                    if (!opened) {
-                        if (targetFile.isOpen())
-                            targetFile.close();
-                        resumeOffset = 0;
-                    }
-                }
-                if (!opened) {
-                    opened = targetFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
-                }
-                if (!opened) {
-                    // Фоллбэк в локальную папку приложения (актуально на Android без SAF-доступа)
-                    releaseActivePart();
-                    const QString fallbackDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-                                                QStringLiteral("/Downloads");
-                    std::lock_guard<std::mutex> lock(m_pathMutex);
-                    QDir().mkpath(fallbackDir);
-                    currentTargetPath = QDir(fallbackDir).filePath(currentFileName);
-                    currentPartPath =
-                        QDir(fallbackDir)
-                            .filePath(QStringLiteral("%1.%2.wdpart").arg(currentFileName).arg(currentTransferId));
-                    m_activePartPaths.insert(currentPartPath);
-                    targetFile.setFileName(currentPartPath);
-                    (void)targetFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
-                    resumeOffset = 0;
-                }
-
-                currentReceivedBytes = resumeOffset;
-                if (resumeOffset > 0) {
-                    emit fileTransferProgress(currentFileName, currentReceivedBytes, expectedFileSize);
-                    emit transferSessionProgress(currentTransferId, currentFileName, currentReceivedBytes,
-                                                 expectedFileSize);
-                }
-                uiProgressTimer.start();
-                asyncWriter.start(&targetFile);
+        QString finalFileName = m_file.fileName;
+        {
+            std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+            const QString uniqueTarget = pickUniqueFinalPath(m_file.targetPath);
+            if (QFile::rename(m_file.partPath, uniqueTarget)) {
+                m_file.targetPath = uniqueTarget;
+                finalFileName = QFileInfo(uniqueTarget).fileName();
+            } else {
+                m_file.targetPath = m_file.partPath;
             }
-        } else if (header.type == PacketType::FileTransferEnd) {
-            asyncWriter.stopAndJoin();
-            if (targetFile.isOpen()) {
-                targetFile.flush();
-                targetFile.close();
+            m_server.m_activePartPaths.erase(m_file.partPath);
+        }
+        m_file.partPath.clear();
 
-                // Атомарно переименовываем .wdpart в свободное итоговое имя файла (без перезаписи чужого файла)
-                QString finalFileName = currentFileName;
-                {
-                    std::lock_guard<std::mutex> lock(m_pathMutex);
-                    const QString uniqueTarget = pickUniqueFinalPath(currentTargetPath);
-                    if (QFile::rename(currentPartPath, uniqueTarget)) {
-                        currentTargetPath = uniqueTarget;
-                        finalFileName = QFileInfo(uniqueTarget).fileName();
-                    } else {
-                        currentTargetPath = currentPartPath;
-                    }
-                    m_activePartPaths.erase(currentPartPath);
-                }
-                currentPartPath.clear();
-
-                QString finalSavedPath = currentTargetPath;
-                QString auditLocation = currentTargetPath;
+        QString finalSavedPath = m_file.targetPath;
+        QString auditLocation = m_file.targetPath;
 
 #ifdef Q_OS_ANDROID
-                QJniObject jSrc = QJniObject::fromString(currentTargetPath);
-                QJniObject jName = QJniObject::fromString(finalFileName);
-                QJniObject jUri =
-                    QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "saveToPublicDownloads",
-                                                       "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                                                       jSrc.object<jstring>(), jName.object<jstring>());
-                if (jUri.isValid()) {
-                    const QString contentUri = jUri.toString();
-                    if (!contentUri.isEmpty()) {
-                        // Для изображений сохраняем локальную копию в кэше превью, чтобы Image в QML показывал их
-                        // мгновенно
-                        const QString ext = QFileInfo(finalFileName).suffix().toLower();
-                        const bool isImg = (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
-                                            ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
-                                            ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
-                        if (isImg) {
-                            const QString previewDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
-                                                       QStringLiteral("/img_previews");
-                            QDir().mkpath(previewDir);
-                            const QString previewPath = QDir(previewDir)
-                                                            .filePath(QStringLiteral("%1_%2_%3")
-                                                                          .arg(QDateTime::currentMSecsSinceEpoch())
-                                                                          .arg(currentTransferId)
-                                                                          .arg(finalFileName));
-                            if (QFile::rename(currentTargetPath, previewPath)) {
-                                finalSavedPath = previewPath;
-                            } else {
-                                QFile::remove(currentTargetPath);
-                                finalSavedPath = contentUri;
-                            }
-                        } else {
-                            QFile::remove(currentTargetPath);
-                            finalSavedPath = contentUri;
-                        }
-                        auditLocation = QStringLiteral("Загрузки/WinDrop/%1").arg(finalFileName);
+        QJniObject jSrc = QJniObject::fromString(m_file.targetPath);
+        QJniObject jName = QJniObject::fromString(finalFileName);
+        QJniObject jUri = QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "saveToPublicDownloads",
+                                                             "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                                                             jSrc.object<jstring>(), jName.object<jstring>());
+        if (jUri.isValid()) {
+            const QString contentUri = jUri.toString();
+            if (!contentUri.isEmpty()) {
+                const QString ext = QFileInfo(finalFileName).suffix().toLower();
+                const bool isImg = (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
+                                    ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
+                                    ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
+                if (isImg) {
+                    const QString previewDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+                                               QStringLiteral("/img_previews");
+                    QDir().mkpath(previewDir);
+                    const QString previewPath = QDir(previewDir)
+                                                    .filePath(QStringLiteral("%1_%2_%3")
+                                                                  .arg(QDateTime::currentMSecsSinceEpoch())
+                                                                  .arg(m_currentTransferId)
+                                                                  .arg(finalFileName));
+                    if (QFile::rename(m_file.targetPath, previewPath)) {
+                        finalSavedPath = previewPath;
+                    } else {
+                        QFile::remove(m_file.targetPath);
+                        finalSavedPath = contentUri;
                     }
+                } else {
+                    QFile::remove(m_file.targetPath);
+                    finalSavedPath = contentUri;
                 }
+                auditLocation = QStringLiteral("Загрузки/WinDrop/%1").arg(finalFileName);
+            }
+        }
 #endif
 
-                WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("TRANSFER"), QStringLiteral("SUCCESS"),
-                                                            clientIp,
-                                                            QStringLiteral("Файл «%1» успешно принят (%2 байт) → %3")
-                                                                .arg(finalFileName)
-                                                                .arg(expectedFileSize)
-                                                                .arg(auditLocation));
-                if (transferSessionOpen) {
-                    emit transferSessionFinished(currentTransferId,
-                                                 QStringLiteral("✓ Файл «%1» получен!").arg(finalFileName), true);
-                    transferSessionOpen = false;
-                }
-                emit fileTransferCompleted(finalFileName, finalSavedPath, expectedFileSize);
-                emit fileTransferCompletedFrom(finalFileName, finalSavedPath, expectedFileSize, currentSenderName,
-                                               clientIp, currentSenderDeviceId);
-            }
-        } else if (header.type == PacketType::FolderSendRequest) {
-            if (payload.size() >= sizeof(FolderInfoPayload)) {
-                FolderInfoPayload info{};
-                std::memcpy(&info, payload.data(), sizeof(info));
+        WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("TRANSFER"), QStringLiteral("SUCCESS"), m_clientIp,
+                                                    QStringLiteral("Файл «%1» успешно принят (%2 байт) → %3")
+                                                        .arg(finalFileName)
+                                                        .arg(m_file.expectedBytes)
+                                                        .arg(auditLocation));
+        if (m_transferSessionOpen) {
+            emit m_server.transferSessionFinished(m_currentTransferId,
+                                                  QStringLiteral("✓ Файл «%1» получен!").arg(finalFileName), true);
+            m_transferSessionOpen = false;
+        }
+        emit m_server.fileTransferCompleted(finalFileName, finalSavedPath, m_file.expectedBytes);
+        emit m_server.fileTransferCompletedFrom(finalFileName, finalSavedPath, m_file.expectedBytes, m_file.senderName,
+                                                m_clientIp, m_file.senderDeviceId);
+    }
 
-                folderName = QFileInfo(QString::fromUtf8(info.folderName)).fileName();
-                if (folderName.isEmpty() || folderName == QStringLiteral(".") || folderName == QStringLiteral("..")) {
-                    folderName = QStringLiteral("WinDrop_Folder");
-                }
-                folderExpectedBytes = info.totalBytes;
-                folderReceivedBytes = 0;
-                folderExpectedFiles = info.fileCount;
-                folderVerifiedFiles = 0;
-                folderCorruptedFiles = 0;
-                folderSenderName = QString::fromUtf8(info.senderName);
-                folderSenderDeviceId = QString::fromUtf8(info.senderDeviceId);
-                folderRootHasher.reset();
+    bool handleFolderSendRequest(const std::vector<uint8_t> &payload) {
+        if (payload.size() < sizeof(FolderInfoPayload)) {
+            return true;
+        }
+        FolderInfoPayload info{};
+        std::memcpy(&info, payload.data(), sizeof(info));
 
-                const QString confirmLabel = QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(info.fileCount);
-                bool accepted = true;
-                if (!m_quickSave && m_confirmCallback) {
-                    accepted = m_confirmCallback(confirmLabel, folderExpectedBytes, folderSenderName, clientIp,
-                                                 folderSenderDeviceId);
-                }
+        m_folder.name = QFileInfo(QString::fromUtf8(info.folderName)).fileName();
+        if (m_folder.name.isEmpty() || m_folder.name == QStringLiteral(".") || m_folder.name == QStringLiteral("..")) {
+            m_folder.name = QStringLiteral("WinDrop_Folder");
+        }
+        m_folder.expectedBytes = info.totalBytes;
+        m_folder.receivedBytes = 0;
+        m_folder.expectedFiles = info.fileCount;
+        m_folder.verifiedFiles = 0;
+        m_folder.corruptedFiles = 0;
+        m_folder.senderName = QString::fromUtf8(info.senderName);
+        m_folder.senderDeviceId = QString::fromUtf8(info.senderDeviceId);
+        m_folder.rootHasher.reset();
 
-                Packet resp(PacketType::FolderSendResponse);
-                resp.header.reserved = accepted ? 1 : 0;
-                auto respBytes = resp.serialize();
-                sendAll(socket, respBytes.data(), respBytes.size());
+        const QString confirmLabel = QStringLiteral("📁 %1 (%2 файлов)").arg(m_folder.name).arg(info.fileCount);
+        bool accepted = true;
+        if (!m_server.m_quickSave && m_server.m_confirmCallback) {
+            accepted = m_server.m_confirmCallback(confirmLabel, m_folder.expectedBytes, m_folder.senderName, m_clientIp,
+                                                  m_folder.senderDeviceId);
+        }
 
-                if (!accepted) {
-                    WinDrop::Audit::AuditLogger::instance().log(
-                        QStringLiteral("TRANSFER"), QStringLiteral("WARN"), clientIp,
-                        QStringLiteral("Отклонён входящий каталог «%1» от %2 (%3 файлов, %4 байт)")
-                            .arg(folderName, folderSenderName)
-                            .arg(info.fileCount)
-                            .arg(folderExpectedBytes));
-                    break;
-                }
+        Packet resp(PacketType::FolderSendResponse);
+        resp.header.reserved = accepted ? 1 : 0;
+        auto respBytes = resp.serialize();
+        sendAll(m_socket, respBytes.data(), respBytes.size());
+
+        if (!accepted) {
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("WARN"), m_clientIp,
+                QStringLiteral("Отклонён входящий каталог «%1» от %2 (%3 файлов, %4 байт)")
+                    .arg(m_folder.name, m_folder.senderName)
+                    .arg(info.fileCount)
+                    .arg(m_folder.expectedBytes));
+            return false;
+        }
 
 #ifdef Q_OS_ANDROID
-                const QString baseFolderDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-                                              QStringLiteral("/WinDrop_Folders");
+        const QString baseFolderDir =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/WinDrop_Folders");
 #else
-                const QString baseFolderDir = m_downloadFolder;
+        const QString baseFolderDir = m_server.m_downloadFolder;
 #endif
-                {
-                    std::lock_guard<std::mutex> lock(m_pathMutex);
-                    QDir().mkpath(baseFolderDir);
-                    folderRootPath = pickUniqueFolderPath(baseFolderDir, folderName);
-                    folderName = QFileInfo(folderRootPath).fileName();
-                    QDir().mkpath(toWinLongWritePath(folderRootPath));
-                }
-                folderActive = true;
+        {
+            std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+            QDir().mkpath(baseFolderDir);
+            m_folder.rootPath = pickUniqueFolderPath(baseFolderDir, m_folder.name);
+            m_folder.name = QFileInfo(m_folder.rootPath).fileName();
+            QDir().mkpath(toWinLongWritePath(m_folder.rootPath));
+        }
+        m_folder.active = true;
 
-                WinDrop::Audit::AuditLogger::instance().log(
-                    QStringLiteral("TRANSFER"), QStringLiteral("INFO"), clientIp,
-                    QStringLiteral("Приём каталога «%1» от %2 (%3 файлов, %4 байт)")
-                        .arg(folderName, folderSenderName)
-                        .arg(info.fileCount)
-                        .arg(folderExpectedBytes));
+        WinDrop::Audit::AuditLogger::instance().log(
+            QStringLiteral("TRANSFER"), QStringLiteral("INFO"), m_clientIp,
+            QStringLiteral("Приём каталога «%1» от %2 (%3 файлов, %4 байт)")
+                .arg(m_folder.name, m_folder.senderName)
+                .arg(info.fileCount)
+                .arg(m_folder.expectedBytes));
 
-                currentTransferId = m_nextTransferId.fetch_add(1);
-                transferSessionOpen = true;
-                const QString actualLabel = QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(info.fileCount);
-                emit fileTransferStarted(actualLabel, std::max<uint64_t>(1, folderExpectedBytes), folderSenderName);
-                emit transferSessionStarted(currentTransferId, actualLabel, std::max<uint64_t>(1, folderExpectedBytes),
-                                            folderSenderName);
-                uiProgressTimer.start();
-            }
-        } else if (header.type == PacketType::FolderDirEntry) {
-            if (folderActive && !payload.empty()) {
-                const QString rel = sanitizeRelativePath(QString::fromUtf8(
-                    reinterpret_cast<const char *>(payload.data()), static_cast<int>(payload.size())));
-                if (!rel.isEmpty()) {
-                    const QString absDir = QDir(folderRootPath).filePath(rel);
-                    QDir().mkpath(toWinLongWritePath(absDir));
-                }
-            }
-        } else if (header.type == PacketType::FolderSmallBatch) {
-            if (folderActive && payload.size() >= 1) {
-                const bool isCompressed = (payload[0] == 1);
-                QByteArray rawBatch;
-                if (isCompressed) {
-                    rawBatch = qUncompress(payload.data() + 1, static_cast<int>(payload.size() - 1));
-                } else {
-                    rawBatch = QByteArray(reinterpret_cast<const char *>(payload.data() + 1),
-                                          static_cast<int>(payload.size() - 1));
-                }
+        m_currentTransferId = m_server.m_nextTransferId.fetch_add(1);
+        m_transferSessionOpen = true;
+        const QString actualLabel = QStringLiteral("📁 %1 (%2 файлов)").arg(m_folder.name).arg(info.fileCount);
+        emit m_server.fileTransferStarted(actualLabel, std::max<uint64_t>(1, m_folder.expectedBytes),
+                                          m_folder.senderName);
+        emit m_server.transferSessionStarted(m_currentTransferId, actualLabel,
+                                             std::max<uint64_t>(1, m_folder.expectedBytes), m_folder.senderName);
+        m_uiProgressTimer.start();
+        return true;
+    }
 
-                int pos = 0;
-                uint32_t itemCount = 0;
-                if (readLe<uint32_t>(rawBatch, pos, itemCount)) {
-                    for (uint32_t i = 0; i < itemCount; ++i) {
-                        uint16_t pathLen = 0;
-                        if (!readLe<uint16_t>(rawBatch, pos, pathLen) || pos + pathLen > rawBatch.size())
-                            break;
-                        const QByteArray relUtf8 = rawBatch.mid(pos, pathLen);
-                        pos += pathLen;
-
-                        uint32_t fileSize = 0;
-                        if (!readLe<uint32_t>(rawBatch, pos, fileSize) ||
-                            pos + 32 + static_cast<int>(fileSize) > rawBatch.size())
-                            break;
-                        const QByteArray expectedHash = rawBatch.mid(pos, 32);
-                        pos += 32;
-                        const QByteArray fileData = rawBatch.mid(pos, static_cast<int>(fileSize));
-                        pos += static_cast<int>(fileSize);
-
-                        const QString safeRel = sanitizeRelativePath(QString::fromUtf8(relUtf8));
-                        if (safeRel.isEmpty()) {
-                            ++folderCorruptedFiles;
-                            continue;
-                        }
-
-                        const QByteArray actualHash = QCryptographicHash::hash(fileData, QCryptographicHash::Sha256);
-                        if (actualHash != expectedHash) {
-                            ++folderCorruptedFiles;
-                            WinDrop::Audit::AuditLogger::instance().log(
-                                QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), clientIp,
-                                QStringLiteral("Ошибка SHA-256 файла «%1» в каталоге «%2»").arg(safeRel, folderName));
-                            continue;
-                        }
-
-                        const QString finalAbs = QDir(folderRootPath).filePath(safeRel);
-                        const QString longFinal = toWinLongWritePath(finalAbs);
-                        const QString longPart = longFinal + QStringLiteral(".wdpart");
-                        QDir().mkpath(toWinLongWritePath(QFileInfo(finalAbs).absolutePath()));
-
-                        QFile outF(longPart);
-                        if (outF.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                            const qint64 written = fileData.isEmpty() ? 0 : outF.write(fileData);
-                            outF.close();
-                            if (written == fileData.size()) {
-                                QFile::remove(longFinal);
-                                if (QFile::rename(longPart, longFinal)) {
-                                    ++folderVerifiedFiles;
-                                    folderRootHasher.addData(relUtf8);
-                                    folderRootHasher.addData(QByteArrayView("|", 1));
-                                    folderRootHasher.addData(actualHash);
-                                } else {
-                                    QFile::remove(longPart);
-                                    ++folderCorruptedFiles;
-                                }
-                            } else {
-                                QFile::remove(longPart);
-                                ++folderCorruptedFiles;
-                            }
-                        } else {
-                            ++folderCorruptedFiles;
-                        }
-
-                        folderReceivedBytes += fileSize;
-                    }
-                }
-
-                if (uiProgressTimer.elapsed() >= 80) {
-                    const uint64_t denom = std::max<uint64_t>(1, folderExpectedBytes);
-                    const QString dirLabel = QStringLiteral("📁 %1 (%2/%3)")
-                                                 .arg(folderName)
-                                                 .arg(folderVerifiedFiles)
-                                                 .arg(folderExpectedFiles);
-                    emit fileTransferProgress(dirLabel, std::min(folderReceivedBytes, denom), denom);
-                    if (transferSessionOpen) {
-                        emit transferSessionProgress(currentTransferId, dirLabel, std::min(folderReceivedBytes, denom),
-                                                     denom);
-                    }
-                    uiProgressTimer.restart();
-                }
-            }
-        } else if (header.type == PacketType::FolderFileBegin) {
-            if (folderActive && payload.size() >= sizeof(FolderFileBeginHeader)) {
-                if (folderCurrentFile.isOpen()) {
-                    folderCurrentFile.close();
-                    QFile::remove(folderCurrentPartPath);
-                }
-                FolderFileBeginHeader bh{};
-                std::memcpy(&bh, payload.data(), sizeof(bh));
-                if (sizeof(bh) + bh.pathLen <= payload.size()) {
-                    const QByteArray relUtf8(reinterpret_cast<const char *>(payload.data() + sizeof(bh)), bh.pathLen);
-                    const QString safeRel = sanitizeRelativePath(QString::fromUtf8(relUtf8));
-                    if (!safeRel.isEmpty()) {
-                        folderCurrentRelPath = QString::fromUtf8(relUtf8);
-                        const QString finalAbs = QDir(folderRootPath).filePath(safeRel);
-                        folderCurrentFinalPath = toWinLongWritePath(finalAbs);
-                        folderCurrentPartPath = folderCurrentFinalPath + QStringLiteral(".wdpart");
-                        QDir().mkpath(toWinLongWritePath(QFileInfo(finalAbs).absolutePath()));
-
-                        folderCurrentFile.setFileName(folderCurrentPartPath);
-                        (void)folderCurrentFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
-                        folderFileHasher.reset();
-                    }
-                }
-            }
-        } else if (header.type == PacketType::FolderFileChunk) {
-            if (folderActive && folderCurrentFile.isOpen() && payload.size() >= sizeof(FolderChunkHeader)) {
-                FolderChunkHeader ch{};
-                std::memcpy(&ch, payload.data(), sizeof(ch));
-                const size_t avail = payload.size() - sizeof(ch);
-                const size_t pLen = std::min<size_t>(ch.payloadSize, avail);
-                const uint8_t *pPtr = payload.data() + sizeof(ch);
-
-                if (ch.compressed == 1) {
-                    const QByteArray raw = qUncompress(pPtr, static_cast<int>(pLen));
-                    if (!raw.isEmpty()) {
-                        folderFileHasher.addData(raw);
-                        folderCurrentFile.write(raw);
-                        folderReceivedBytes += static_cast<uint64_t>(raw.size());
-                    }
-                } else {
-                    folderFileHasher.addData(
-                        QByteArrayView(reinterpret_cast<const char *>(pPtr), static_cast<qsizetype>(pLen)));
-                    folderCurrentFile.write(reinterpret_cast<const char *>(pPtr), static_cast<qint64>(pLen));
-                    folderReceivedBytes += static_cast<uint64_t>(pLen);
-                }
-
-                if (uiProgressTimer.elapsed() >= 80) {
-                    const uint64_t denom = std::max<uint64_t>(1, folderExpectedBytes);
-                    const QString dirLabel = QStringLiteral("📁 %1 (%2/%3)")
-                                                 .arg(folderName)
-                                                 .arg(folderVerifiedFiles)
-                                                 .arg(folderExpectedFiles);
-                    emit fileTransferProgress(dirLabel, std::min(folderReceivedBytes, denom), denom);
-                    if (transferSessionOpen) {
-                        emit transferSessionProgress(currentTransferId, dirLabel, std::min(folderReceivedBytes, denom),
-                                                     denom);
-                    }
-                    uiProgressTimer.restart();
-                }
-            }
-        } else if (header.type == PacketType::FolderFileEnd) {
-            if (folderActive && payload.size() >= sizeof(FolderFileEndPayload)) {
-                FolderFileEndPayload ef{};
-                std::memcpy(&ef, payload.data(), sizeof(ef));
-
-                if (folderCurrentFile.isOpen()) {
-                    if (static_cast<uint64_t>(folderCurrentFile.pos()) != ef.fileSize) {
-                        folderCurrentFile.resize(static_cast<qint64>(ef.fileSize));
-                    }
-                    folderCurrentFile.flush();
-                    folderCurrentFile.close();
-
-                    const QByteArray actualHash = folderFileHasher.result();
-                    const QByteArray expectedHash(reinterpret_cast<const char *>(ef.sha256), 32);
-                    if (actualHash == expectedHash) {
-                        QFile::remove(folderCurrentFinalPath);
-                        if (QFile::rename(folderCurrentPartPath, folderCurrentFinalPath)) {
-                            ++folderVerifiedFiles;
-                            const QByteArray relUtf8 = folderCurrentRelPath.toUtf8();
-                            folderRootHasher.addData(relUtf8);
-                            folderRootHasher.addData(QByteArrayView("|", 1));
-                            folderRootHasher.addData(actualHash);
-                        } else {
-                            QFile::remove(folderCurrentPartPath);
-                            ++folderCorruptedFiles;
-                        }
-                    } else {
-                        QFile::remove(folderCurrentPartPath);
-                        ++folderCorruptedFiles;
-                        WinDrop::Audit::AuditLogger::instance().log(
-                            QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), clientIp,
-                            QStringLiteral("Ошибка SHA-256 крупного файла «%1» в каталоге «%2»")
-                                .arg(folderCurrentRelPath, folderName));
-                    }
-                } else {
-                    ++folderCorruptedFiles;
-                }
-            }
-        } else if (header.type == PacketType::FolderTransferEnd) {
-            if (folderActive && payload.size() >= sizeof(FolderTransferEndPayload)) {
-                FolderTransferEndPayload endP{};
-                std::memcpy(&endP, payload.data(), sizeof(endP));
-
-                const QByteArray actualRootHash = folderRootHasher.result();
-                const QByteArray expectedRootHash(reinterpret_cast<const char *>(endP.rootSha256), 32);
-                const bool rootMatch = (folderCorruptedFiles == 0 && actualRootHash == expectedRootHash);
-
-                FolderVerifyResultPayload res{};
-                res.verifiedFiles = folderVerifiedFiles;
-                res.corruptedFiles = folderCorruptedFiles;
-                res.rootHashMatch = rootMatch ? 1 : 0;
-
-                Packet resPkt(PacketType::FolderVerifyResult);
-                resPkt.setPayload({reinterpret_cast<const uint8_t *>(&res), sizeof(res)});
-                const auto resBytes = resPkt.serialize();
-                sendAll(socket, resBytes.data(), resBytes.size());
-
-                WinDrop::Audit::AuditLogger::instance().log(
-                    QStringLiteral("TRANSFER"), rootMatch ? QStringLiteral("SUCCESS") : QStringLiteral("WARN"),
-                    clientIp,
-                    QStringLiteral("Каталог «%1» принят (%2 файлов, повреждено: %3, SHA-256: %4) → %5")
-                        .arg(folderName)
-                        .arg(folderVerifiedFiles)
-                        .arg(folderCorruptedFiles)
-                        .arg(rootMatch ? QStringLiteral("OK") : QStringLiteral("MISMATCH"), folderRootPath));
-
-                if (transferSessionOpen) {
-                    const QString integrityTag = (folderCorruptedFiles == 0 && rootMatch)
-                                                     ? QStringLiteral("SHA-256 ✓")
-                                                     : QStringLiteral("повреждено: %1").arg(folderCorruptedFiles);
-                    emit transferSessionFinished(currentTransferId,
-                                                 QStringLiteral("✓ Каталог «%1» получен (%2 файлов • %3)")
-                                                     .arg(folderName)
-                                                     .arg(folderVerifiedFiles)
-                                                     .arg(integrityTag),
-                                                 true);
-                    transferSessionOpen = false;
-                }
-
-                emit folderTransferCompletedFrom(folderName, folderRootPath, folderReceivedBytes, folderVerifiedFiles,
-                                                 folderCorruptedFiles, rootMatch, folderSenderName, clientIp,
-                                                 folderSenderDeviceId);
-
-                folderActive = false;
-            }
-        } else if (header.type == PacketType::TextMessage) {
-            if (payload.size() >= sizeof(TextMessagePayload) - 24) {
-                TextMessagePayload msg{};
-                std::memcpy(&msg, payload.data(), std::min(payload.size(), sizeof(msg)));
-                const QString senderStr = QString::fromUtf8(msg.sender);
-                const QString textStr = QString::fromUtf8(msg.text);
-                const QString senderDevId = QString::fromUtf8(msg.senderDeviceId);
-                const bool isBroadcast = (header.targetMode == TargetMode::Broadcast);
-                const QString modeStr =
-                    isBroadcast
-                        ? QStringLiteral("Broadcast")
-                        : (header.targetMode == TargetMode::Group ? QStringLiteral("Group") : QStringLiteral("Direct"));
-
-                WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
-                                                            senderDevId.isEmpty() ? clientIp : senderDevId,
-                                                            QStringLiteral("Входящее сообщение от %1 [%2, %3 байт]")
-                                                                .arg(senderStr, modeStr)
-                                                                .arg(textStr.toUtf8().size()));
-                emit textMessageReceived(senderStr, textStr, isBroadcast);
-                emit textMessageReceivedFrom(senderStr, clientIp, senderDevId, textStr, isBroadcast);
-            }
-        } else if (header.type == PacketType::Disconnect) {
-            break;
+    void handleFolderDirEntry(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || payload.empty()) {
+            return;
+        }
+        const QString rel = sanitizeRelativePath(
+            QString::fromUtf8(reinterpret_cast<const char *>(payload.data()), static_cast<int>(payload.size())));
+        if (!rel.isEmpty()) {
+            const QString absDir = QDir(m_folder.rootPath).filePath(rel);
+            QDir().mkpath(toWinLongWritePath(absDir));
         }
     }
 
-    asyncWriter.stopAndJoin();
-    if (folderCurrentFile.isOpen()) {
-        folderCurrentFile.close();
-        QFile::remove(folderCurrentPartPath);
-    }
-    if (targetFile.isOpen()) {
-        targetFile.close();
-    }
-    releaseActivePart();
-    if (transferSessionOpen) {
-        emit transferSessionFinished(currentTransferId, QStringLiteral("Передача прервана (сохранено для докачки)"),
-                                     false);
-        transferSessionOpen = false;
+    void handleFolderSmallBatch(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || payload.empty()) {
+            return;
+        }
+        const bool isCompressed = (payload[0] == 1);
+        QByteArray rawBatch =
+            isCompressed
+                ? qUncompress(payload.data() + 1, static_cast<int>(payload.size() - 1))
+                : QByteArray(reinterpret_cast<const char *>(payload.data() + 1), static_cast<int>(payload.size() - 1));
+
+        int pos = 0;
+        uint32_t itemCount = 0;
+        if (readLe<uint32_t>(rawBatch, pos, itemCount)) {
+            for (uint32_t i = 0; i < itemCount; ++i) {
+                uint16_t pathLen = 0;
+                if (!readLe<uint16_t>(rawBatch, pos, pathLen) || pos + pathLen > rawBatch.size()) {
+                    break;
+                }
+                const QByteArray relUtf8 = rawBatch.mid(pos, pathLen);
+                pos += pathLen;
+
+                uint32_t fileSize = 0;
+                if (!readLe<uint32_t>(rawBatch, pos, fileSize) ||
+                    pos + 32 + static_cast<int>(fileSize) > rawBatch.size()) {
+                    break;
+                }
+                const QByteArray expectedHash = rawBatch.mid(pos, 32);
+                pos += 32;
+                const QByteArray fileData = rawBatch.mid(pos, static_cast<int>(fileSize));
+                pos += static_cast<int>(fileSize);
+
+                const QString safeRel = sanitizeRelativePath(QString::fromUtf8(relUtf8));
+                if (safeRel.isEmpty()) {
+                    ++m_folder.corruptedFiles;
+                    continue;
+                }
+
+                const QByteArray actualHash = QCryptographicHash::hash(fileData, QCryptographicHash::Sha256);
+                if (actualHash != expectedHash) {
+                    ++m_folder.corruptedFiles;
+                    WinDrop::Audit::AuditLogger::instance().log(
+                        QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), m_clientIp,
+                        QStringLiteral("Ошибка SHA-256 файла «%1» в каталоге «%2»").arg(safeRel, m_folder.name));
+                    continue;
+                }
+
+                const QString finalAbs = QDir(m_folder.rootPath).filePath(safeRel);
+                const QString longFinal = toWinLongWritePath(finalAbs);
+                const QString longPart = longFinal + QStringLiteral(".wdpart");
+                QDir().mkpath(toWinLongWritePath(QFileInfo(finalAbs).absolutePath()));
+
+                QFile outF(longPart);
+                if (outF.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    const qint64 written = fileData.isEmpty() ? 0 : outF.write(fileData);
+                    outF.close();
+                    if (written == fileData.size() && (QFile::remove(longFinal), QFile::rename(longPart, longFinal))) {
+                        ++m_folder.verifiedFiles;
+                        m_folder.rootHasher.addData(relUtf8);
+                        m_folder.rootHasher.addData(QByteArrayView("|", 1));
+                        m_folder.rootHasher.addData(actualHash);
+                    } else {
+                        QFile::remove(longPart);
+                        ++m_folder.corruptedFiles;
+                    }
+                } else {
+                    ++m_folder.corruptedFiles;
+                }
+
+                m_folder.receivedBytes += fileSize;
+            }
+        }
+
+        emitFolderProgressIfNeeded();
     }
 
-    socket.disconnectFromHost();
-    emit clientDisconnected(clientIp);
+    void handleFolderFileBegin(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || payload.size() < sizeof(FolderFileBeginHeader)) {
+            return;
+        }
+        m_folder.abortCurrentFile();
+
+        FolderFileBeginHeader bh{};
+        std::memcpy(&bh, payload.data(), sizeof(bh));
+        if (sizeof(bh) + bh.pathLen > payload.size()) {
+            return;
+        }
+        const QByteArray relUtf8(reinterpret_cast<const char *>(payload.data() + sizeof(bh)), bh.pathLen);
+        const QString safeRel = sanitizeRelativePath(QString::fromUtf8(relUtf8));
+        if (safeRel.isEmpty()) {
+            return;
+        }
+        m_folder.currentRelPath = QString::fromUtf8(relUtf8);
+        const QString finalAbs = QDir(m_folder.rootPath).filePath(safeRel);
+        m_folder.currentFinalPath = toWinLongWritePath(finalAbs);
+        m_folder.currentPartPath = m_folder.currentFinalPath + QStringLiteral(".wdpart");
+        QDir().mkpath(toWinLongWritePath(QFileInfo(finalAbs).absolutePath()));
+
+        m_folder.currentFile.setFileName(m_folder.currentPartPath);
+        (void)m_folder.currentFile.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        m_folder.fileHasher.reset();
+    }
+
+    void handleFolderFileChunk(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || !m_folder.currentFile.isOpen() || payload.size() < sizeof(FolderChunkHeader)) {
+            return;
+        }
+        FolderChunkHeader ch{};
+        std::memcpy(&ch, payload.data(), sizeof(ch));
+        const size_t avail = payload.size() - sizeof(ch);
+        const size_t pLen = std::min<size_t>(ch.payloadSize, avail);
+        const uint8_t *pPtr = payload.data() + sizeof(ch);
+
+        if (ch.compressed == 1) {
+            const QByteArray raw = qUncompress(pPtr, static_cast<int>(pLen));
+            if (!raw.isEmpty()) {
+                m_folder.fileHasher.addData(raw);
+                m_folder.currentFile.write(raw);
+                m_folder.receivedBytes += static_cast<uint64_t>(raw.size());
+            }
+        } else {
+            m_folder.fileHasher.addData(
+                QByteArrayView(reinterpret_cast<const char *>(pPtr), static_cast<qsizetype>(pLen)));
+            m_folder.currentFile.write(reinterpret_cast<const char *>(pPtr), static_cast<qint64>(pLen));
+            m_folder.receivedBytes += static_cast<uint64_t>(pLen);
+        }
+
+        emitFolderProgressIfNeeded();
+    }
+
+    void handleFolderFileEnd(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || payload.size() < sizeof(FolderFileEndPayload)) {
+            return;
+        }
+        FolderFileEndPayload ef{};
+        std::memcpy(&ef, payload.data(), sizeof(ef));
+
+        if (!m_folder.currentFile.isOpen()) {
+            ++m_folder.corruptedFiles;
+            return;
+        }
+        if (static_cast<uint64_t>(m_folder.currentFile.pos()) != ef.fileSize) {
+            m_folder.currentFile.resize(static_cast<qint64>(ef.fileSize));
+        }
+        m_folder.currentFile.flush();
+        m_folder.currentFile.close();
+
+        const QByteArray actualHash = m_folder.fileHasher.result();
+        const QByteArray expectedHash(reinterpret_cast<const char *>(ef.sha256), 32);
+        if (actualHash == expectedHash) {
+            QFile::remove(m_folder.currentFinalPath);
+            if (QFile::rename(m_folder.currentPartPath, m_folder.currentFinalPath)) {
+                ++m_folder.verifiedFiles;
+                const QByteArray relUtf8 = m_folder.currentRelPath.toUtf8();
+                m_folder.rootHasher.addData(relUtf8);
+                m_folder.rootHasher.addData(QByteArrayView("|", 1));
+                m_folder.rootHasher.addData(actualHash);
+            } else {
+                QFile::remove(m_folder.currentPartPath);
+                ++m_folder.corruptedFiles;
+            }
+        } else {
+            QFile::remove(m_folder.currentPartPath);
+            ++m_folder.corruptedFiles;
+            WinDrop::Audit::AuditLogger::instance().log(
+                QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), m_clientIp,
+                QStringLiteral("Ошибка SHA-256 крупного файла «%1» в каталоге «%2»")
+                    .arg(m_folder.currentRelPath, m_folder.name));
+        }
+    }
+
+    void handleFolderTransferEnd(const std::vector<uint8_t> &payload) {
+        if (!m_folder.active || payload.size() < sizeof(FolderTransferEndPayload)) {
+            return;
+        }
+        FolderTransferEndPayload endP{};
+        std::memcpy(&endP, payload.data(), sizeof(endP));
+
+        const QByteArray actualRootHash = m_folder.rootHasher.result();
+        const QByteArray expectedRootHash(reinterpret_cast<const char *>(endP.rootSha256), 32);
+        const bool rootMatch = (m_folder.corruptedFiles == 0 && actualRootHash == expectedRootHash);
+
+        FolderVerifyResultPayload res{};
+        res.verifiedFiles = m_folder.verifiedFiles;
+        res.corruptedFiles = m_folder.corruptedFiles;
+        res.rootHashMatch = rootMatch ? 1 : 0;
+
+        Packet resPkt(PacketType::FolderVerifyResult);
+        resPkt.setPayload({reinterpret_cast<const uint8_t *>(&res), sizeof(res)});
+        const auto resBytes = resPkt.serialize();
+        sendAll(m_socket, resBytes.data(), resBytes.size());
+
+        WinDrop::Audit::AuditLogger::instance().log(
+            QStringLiteral("TRANSFER"), rootMatch ? QStringLiteral("SUCCESS") : QStringLiteral("WARN"), m_clientIp,
+            QStringLiteral("Каталог «%1» принят (%2 файлов, повреждено: %3, SHA-256: %4) → %5")
+                .arg(m_folder.name)
+                .arg(m_folder.verifiedFiles)
+                .arg(m_folder.corruptedFiles)
+                .arg(rootMatch ? QStringLiteral("OK") : QStringLiteral("MISMATCH"), m_folder.rootPath));
+
+        if (m_transferSessionOpen) {
+            const QString integrityTag = (m_folder.corruptedFiles == 0 && rootMatch)
+                                             ? QStringLiteral("SHA-256 ✓")
+                                             : QStringLiteral("повреждено: %1").arg(m_folder.corruptedFiles);
+            emit m_server.transferSessionFinished(m_currentTransferId,
+                                                  QStringLiteral("✓ Каталог «%1» получен (%2 файлов • %3)")
+                                                      .arg(m_folder.name)
+                                                      .arg(m_folder.verifiedFiles)
+                                                      .arg(integrityTag),
+                                                  true);
+            m_transferSessionOpen = false;
+        }
+
+        emit m_server.folderTransferCompletedFrom(m_folder.name, m_folder.rootPath, m_folder.receivedBytes,
+                                                  m_folder.verifiedFiles, m_folder.corruptedFiles, rootMatch,
+                                                  m_folder.senderName, m_clientIp, m_folder.senderDeviceId);
+
+        m_folder.active = false;
+    }
+
+    void handleTextMessage(const PacketHeader &header, const std::vector<uint8_t> &payload) {
+        if (payload.size() < sizeof(TextMessagePayload) - 24) {
+            return;
+        }
+        TextMessagePayload msg{};
+        std::memcpy(&msg, payload.data(), std::min(payload.size(), sizeof(msg)));
+        const QString senderStr = QString::fromUtf8(msg.sender);
+        const QString textStr = QString::fromUtf8(msg.text);
+        const QString senderDevId = QString::fromUtf8(msg.senderDeviceId);
+        const bool isBroadcast = (header.targetMode == TargetMode::Broadcast);
+        const QString modeStr =
+            isBroadcast
+                ? QStringLiteral("Broadcast")
+                : (header.targetMode == TargetMode::Group ? QStringLiteral("Group") : QStringLiteral("Direct"));
+
+        WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
+                                                    senderDevId.isEmpty() ? m_clientIp : senderDevId,
+                                                    QStringLiteral("Входящее сообщение от %1 [%2, %3 байт]")
+                                                        .arg(senderStr, modeStr)
+                                                        .arg(textStr.toUtf8().size()));
+        emit m_server.textMessageReceived(senderStr, textStr, isBroadcast);
+        emit m_server.textMessageReceivedFrom(senderStr, m_clientIp, senderDevId, textStr, isBroadcast);
+    }
+
+    void cleanup() {
+        m_file.asyncWriter.stopAndJoin();
+        m_folder.abortCurrentFile();
+        if (m_file.targetFile.isOpen()) {
+            m_file.targetFile.close();
+        }
+        releaseActivePart();
+        if (m_transferSessionOpen) {
+            emit m_server.transferSessionFinished(m_currentTransferId,
+                                                  QStringLiteral("Передача прервана (сохранено для докачки)"), false);
+            m_transferSessionOpen = false;
+        }
+        m_socket.disconnectFromHost();
+        emit m_server.clientDisconnected(m_clientIp);
+    }
+};
+
+void Server::handleClientDescriptor(qintptr socketDescriptor) {
+    ClientSession session(*this, socketDescriptor);
+    session.run();
 }
 
 } // namespace WinDrop::Net

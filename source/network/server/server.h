@@ -167,6 +167,8 @@ class Server : public QObject {
   private:
     /// @brief Внутренний наследник QTcpServer для перехвата входящих дескрипторов сокетов
     class InternalTcpServer;
+    /// @brief Внутренний обработчик сессии одного подключённого TCP-клиента
+    class ClientSession;
 
     std::atomic<bool> m_isRunning{false};        ///< Флаг активного состояния сервера
     InternalTcpServer *m_tcpServer = nullptr;    ///< Внутренний TCP-сервер Qt
