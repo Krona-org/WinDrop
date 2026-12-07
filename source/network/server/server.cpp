@@ -271,11 +271,7 @@ struct AsyncFileWriter {
                     }
                 }
 
-                {
-                    std::lock_guard<std::mutex> lock(mtx);
-                    freeBlocks.push_back(std::move(blk));
-                }
-                cv.notify_all();
+                lockAndNotify([&]() { freeBlocks.push_back(std::move(blk)); });
             }
         });
     }
@@ -294,34 +290,30 @@ struct AsyncFileWriter {
 
     /// @brief Метод добавления блока в очередь
     void enqueueBlock(Block &&b) {
-        {
-            std::lock_guard<std::mutex> lock(mtx);
-            writeQueue.push_back(std::move(b));
-        }
-        cv.notify_all(); // разблокирует все потокие которые сейчас ожидают
+        lockAndNotify([&]() { writeQueue.push_back(std::move(b)); });
     }
 
-    /// @brief Метод удаления блока из очереди
+    /// @brief Метод возврата свободног блока из очереди
     void releaseUnused(Block &&b) {
-        {
-            std::lock_guard<std::mutex> lock(mtx);
-            freeBlocks.push_back(std::move(b));
-        }
-        cv.notify_all();
+        lockAndNotify([&]() { freeBlocks.push_back(std::move(b)); });
     }
 
     /// @brief Метод остановки и ожидания других блоков
     void stopAndJoin() {
         if (worker.joinable()) {
-            {
-                std::lock_guard<std::mutex> lock(mtx);
-                stopRequested = true;
-            }
-            cv.notify_all();
+            if (worker.joinable())
+                lockAndNotify([&]() { stopRequested = true; });
             worker.join();
         }
     }
 
+    template <typename Fn> void lockAndNotify(Fn &&fn) {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            fn();
+        }
+        cv.notify_all();
+    }
     ~AsyncFileWriter() { stopAndJoin(); }
 };
 
@@ -422,37 +414,41 @@ QString Server::getLocalIpAddress() {
 
 namespace {
 
+/// @brief Состояние приема одиночного файла
 struct FileTransferState {
-    QFile targetFile;
-    AsyncFileWriter asyncWriter;
-    uint64_t expectedBytes = 0;
-    uint64_t receivedBytes = 0;
-    QString fileName;
-    QString senderName;
-    QString senderDeviceId;
-    QString targetPath;
-    QString partPath;
+    QFile targetFile;            ///< открытый файл куда пишутся чанки
+    AsyncFileWriter asyncWriter; ///< асинхронный писатель чанков на диск
+    uint64_t expectedBytes = 0;  ///< ожидаемый размер байтов
+    uint64_t receivedBytes = 0;  ///< полученный размер байтов
+    QString fileName;            ///< имя файла
+    QString senderName;          ///< имя отправителя
+    QString senderDeviceId;      ///< ip-адрес устройства отправителя
+    QString targetPath;          ///< целевой путь на диске
+    QString partPath;            ///< путь к временному файлу
 };
 
+/// @brief Сосотяние приема каталога
 struct FolderTransferState {
-    bool active = false;
-    QString name;
-    QString rootPath;
-    QString senderName;
-    QString senderDeviceId;
-    uint64_t expectedBytes = 0;
-    uint64_t receivedBytes = 0;
-    uint32_t expectedFiles = 0;
-    uint32_t verifiedFiles = 0;
-    uint32_t corruptedFiles = 0;
-    QCryptographicHash rootHasher{QCryptographicHash::Sha256};
+    bool active = false;         ///< флаг приема каталога
+    QString name;                ///< имя каталога
+    QString rootPath;            ///< корневой путь сохранения на диске
+    QString senderName;          ///< имя отправителя
+    QString senderDeviceId;      ///< ip-адрес устройства отправителя
+    uint64_t expectedBytes = 0;  ///< ожидаемый размер байтов
+    uint64_t receivedBytes = 0;  ///< полученный размер байтов
+    uint32_t expectedFiles = 0;  ///< ожидаемое количество файлов
+    uint32_t verifiedFiles = 0;  ///< принятый объем файлов
+    uint32_t corruptedFiles = 0; ///< счетчик поврежденных файлов
+    QCryptographicHash rootHasher{
+        QCryptographicHash::Sha256}; ///< хэшер SHA-256 для проверки целостности всего каталога
 
-    QFile currentFile;
-    QString currentRelPath;
-    QString currentFinalPath;
-    QString currentPartPath;
-    QCryptographicHash fileHasher{QCryptographicHash::Sha256};
+    QFile currentFile;                                         ///< текущий отрытый файл
+    QString currentRelPath;                                    ///< относительный путь
+    QString currentFinalPath;                                  ///< полный итоговый путь на диске
+    QString currentPartPath;                                   ///< полный путь к временному файлу
+    QCryptographicHash fileHasher{QCryptographicHash::Sha256}; ///< состояние текущего крупного файла внутри каталога
 
+    /// @brief Метод закрытия временного файла при обрыве или переключении на другой файл
     void abortCurrentFile() {
         if (currentFile.isOpen()) {
             currentFile.close();
@@ -467,6 +463,8 @@ class Server::ClientSession {
   public:
     ClientSession(Server &server, qintptr socketDescriptor) : m_server(server), m_socketDescriptor(socketDescriptor) {}
 
+    /// @brief Метод запуска цикла обработки TCP-сессии одного клиента
+    /// @details Насраивает сокет, принимает пакеты протокола в цикле и гаратированно вызывает cleanup() при завершении
     void run() {
         if (!m_socket.setSocketDescriptor(m_socketDescriptor)) {
             return;
@@ -526,6 +524,7 @@ class Server::ClientSession {
     QElapsedTimer m_uiProgressTimer;
     std::vector<uint8_t> m_controlPayload;
 
+    /// @brief Удаляет путь текущего .wdpart из списка активных передач сервера (m_activePartPaths)
     void releaseActivePart() {
         if (!m_file.partPath.isEmpty()) {
             std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
@@ -533,6 +532,7 @@ class Server::ClientSession {
         }
     }
 
+    /// @brief Отправляет сигналы прогресса приема каталога не чаще раза в 80 мс
     void emitFolderProgressIfNeeded() {
         if (m_uiProgressTimer.elapsed() < 80) {
             return;
@@ -548,6 +548,10 @@ class Server::ClientSession {
         m_uiProgressTimer.restart();
     }
 
+    /// @brief Маршрутизирует принятый управляющий пакет в соответствующий обработчик
+    /// @param header Заголовок пакета
+    /// @param payload Полезная нагрузка пакета
+    /// @return false, если сессию нужно завершить
     bool dispatchPacket(const PacketHeader &header, const std::vector<uint8_t> &payload) {
         switch (header.type) {
         case PacketType::FileSendRequest:
@@ -585,6 +589,9 @@ class Server::ClientSession {
         }
     }
 
+    /// @brief Принимает чанк файла (FileDataChunk) напрямую в буфер AsyncFileWriter
+    /// @param header Заголовок пакета с размером полезной нагрузки
+    /// @return false при обрыве соединения или закрытом файле
     bool handleFileDataChunk(const PacketHeader &header) {
         if (!m_file.targetFile.isOpen()) {
             return false;
@@ -621,6 +628,9 @@ class Server::ClientSession {
         return true;
     }
 
+    /// @brief Обрабатывает запрос на прием файла (FileSendRequest), подтверждение и докачку (.wdpart)
+    /// @param payload Сериализованная структура FileInfoPayload
+    /// @return false, если пользователь отклонил приём
     bool handleFileSendRequest(const std::vector<uint8_t> &payload) {
         if (payload.size() < sizeof(FileInfoPayload) - 24) {
             return true;
@@ -758,6 +768,7 @@ class Server::ClientSession {
         return true;
     }
 
+    /// @brief Завершает прием файла (FileTransferEnd) останавливает запись, переименовывает .wdpart и уведомляет UI
     void handleFileTransferEnd() {
         m_file.asyncWriter.stopAndJoin();
         if (!m_file.targetFile.isOpen()) {
@@ -835,6 +846,9 @@ class Server::ClientSession {
                                                 m_clientIp, m_file.senderDeviceId);
     }
 
+    /// @brief Обрабатывает запрос на прием каталога (FolderSendRequest), создает корневю папку и отправляет ответ
+    /// @param payload Сериализованная структура FolderInfoPayload
+    /// @return false, если пользователь отклонил приём
     bool handleFolderSendRequest(const std::vector<uint8_t> &payload) {
         if (payload.size() < sizeof(FolderInfoPayload)) {
             return true;
@@ -909,6 +923,8 @@ class Server::ClientSession {
         return true;
     }
 
+    /// @brief Создает подкаталог внутри принимаемой папки (FolderDirEntry) с проверкой безопасности пут
+    /// @param payload Относительный путь подкаталога в UTF-8
     void handleFolderDirEntry(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || payload.empty()) {
             return;
@@ -921,6 +937,8 @@ class Server::ClientSession {
         }
     }
 
+    /// @brief Принимает пакет с пачкой мелких файлов (FolderSmallBatch), распаковывает и проверяет SHA-256 каждого
+    /// @param payload Сжатый или сырой байт мелких файлов
     void handleFolderSmallBatch(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || payload.empty()) {
             return;
@@ -995,6 +1013,8 @@ class Server::ClientSession {
         emitFolderProgressIfNeeded();
     }
 
+    /// @brief Открывает временный wdpart для нового крупного файла внутри каталога (FolderFileBegin)
+    /// @param payload Заголовок FolderFileBeginHeader и относительный путь файла
     void handleFolderFileBegin(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || payload.size() < sizeof(FolderFileBeginHeader)) {
             return;
@@ -1022,6 +1042,8 @@ class Server::ClientSession {
         m_folder.fileHasher.reset();
     }
 
+    /// @brief Принимает очередной чанк крупного файла каталога (FolderFileChunk), обновляет SHA-256 и пишет на диск
+    /// @param payload Заголовок FolderChunkHeader и данные чанка (сжатые или сырые)
     void handleFolderFileChunk(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || !m_folder.currentFile.isOpen() || payload.size() < sizeof(FolderChunkHeader)) {
             return;
@@ -1049,6 +1071,8 @@ class Server::ClientSession {
         emitFolderProgressIfNeeded();
     }
 
+    /// @brief Завершает приём крупного файла (FolderFileEnd): сверяет SHA-256 и переименовывает .wdpart в итог
+    /// @param payload Сериализованная структура FolderFileEndPayload
     void handleFolderFileEnd(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || payload.size() < sizeof(FolderFileEndPayload)) {
             return;
@@ -1090,6 +1114,8 @@ class Server::ClientSession {
         }
     }
 
+    /// @brief Завершает приём каталога (FolderTransferEnd): сверяет корневой SHA-256 и отправляет FolderVerifyResult
+    /// @param payload Сериализованная структура FolderTransferEndPayload
     void handleFolderTransferEnd(const std::vector<uint8_t> &payload) {
         if (!m_folder.active || payload.size() < sizeof(FolderTransferEndPayload)) {
             return;
@@ -1139,6 +1165,9 @@ class Server::ClientSession {
         m_folder.active = false;
     }
 
+    /// @brief Обрабатывает входящее текстовое сообщение (TextMessage), пишет в аудит и испускает сигналы
+    /// @param header Заголовок пакета (используется targetMode: Direct/Group/Broadcast)
+    /// @param payload Сериализованная структура TextMessagePayload
     void handleTextMessage(const PacketHeader &header, const std::vector<uint8_t> &payload) {
         if (payload.size() < sizeof(TextMessagePayload) - 24) {
             return;
@@ -1162,6 +1191,7 @@ class Server::ClientSession {
         emit m_server.textMessageReceivedFrom(senderStr, m_clientIp, senderDevId, textStr, isBroadcast);
     }
 
+    /// @brief Особождает ресурсы сессии при выходе или обрыве: останавливае потоки, закрывает файлы и сокеты
     void cleanup() {
         m_file.asyncWriter.stopAndJoin();
         m_folder.abortCurrentFile();
