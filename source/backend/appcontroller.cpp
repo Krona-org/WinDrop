@@ -61,6 +61,19 @@ Java_org_windrop_app_WinDropActivity_nativeOnShareReceived(JNIEnv *env, jclass, 
     }
     AppController::handleNativeAndroidShare(paths, text);
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_windrop_app_WinDropActivity_nativeOnStorageAccessChanged(JNIEnv *env, jclass, jboolean granted, jstring jDir) {
+    QString dir;
+    if (jDir) {
+        const char *utf = env->GetStringUTFChars(jDir, nullptr);
+        if (utf) {
+            dir = QString::fromUtf8(utf);
+            env->ReleaseStringUTFChars(jDir, utf);
+        }
+    }
+    AppController::handleNativeStorageAccessChanged(granted == JNI_TRUE, dir);
+}
 #endif
 
 AppController *AppController::create(QQmlEngine *qmlEngine, QJSEngine *jsEngine) {
@@ -81,7 +94,19 @@ AppController::AppController(QObject *parent)
     g_appControllerInstance.store(this);
     m_server = new WinDrop::Net::Server(this);
 #ifdef Q_OS_ANDROID
-    m_downloadFolder = QStringLiteral("Загрузки/WinDrop");
+    m_androidStorageGranted = QJniObject::callStaticMethod<jboolean>(
+                                  "org/windrop/app/WinDropActivity", "hasAllFilesAccess", "()Z") == JNI_TRUE;
+    if (m_androidStorageGranted) {
+        const QJniObject jPub = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity", "getPublicWinDropDir", "()Ljava/lang/String;");
+        const QString pubDir = jPub.isValid() ? jPub.toString() : QString();
+        if (!pubDir.isEmpty()) {
+            m_server->setDownloadFolder(pubDir);
+        }
+        m_downloadFolder = QStringLiteral("Download / WinDrop");
+    } else {
+        m_downloadFolder = QStringLiteral("Download / WinDrop (нужен доступ)");
+    }
 #else
     m_downloadFolder = QDir::toNativeSeparators(m_server->getDownloadFolder());
 #endif
@@ -638,6 +663,12 @@ bool AppController::serverRunning() const {
 }
 
 void AppController::setDownloadFolder(const QString &path) {
+#ifdef Q_OS_ANDROID
+    // На Android все принятые файлы и каталоги экспортируются через MediaStore в Download/WinDrop,
+    // а C++ сервер всегда принимает поток во внутренний кэш (QFile не умеет писать по content:// URI).
+    Q_UNUSED(path);
+    return;
+#else
     if (path.isEmpty()) return;
     const QString nativePath = QDir::toNativeSeparators(path);
     if (nativePath == m_downloadFolder) return;
@@ -646,13 +677,64 @@ void AppController::setDownloadFolder(const QString &path) {
         m_server->setDownloadFolder(path);
     }
     emit downloadFolderChanged();
+#endif
 }
 
 void AppController::setDownloadFolderFromUrl(const QUrl &folderUrl) {
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(folderUrl);
+    return;
+#else
     const QString localPath = folderUrl.isLocalFile() ? folderUrl.toLocalFile() : folderUrl.toString();
     if (!localPath.isEmpty()) {
         setDownloadFolder(localPath);
     }
+#endif
+}
+
+void AppController::openDownloadFolder() {
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<jboolean>(
+        "org/windrop/app/WinDropActivity",
+        "openPublicDownloadsFolder",
+        "()Z");
+#else
+    if (!m_downloadFolder.isEmpty()) {
+        QDir().mkpath(m_downloadFolder);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(m_downloadFolder));
+    }
+#endif
+}
+
+void AppController::requestAndroidStorageAccess() {
+#ifdef Q_OS_ANDROID
+    QJniObject::callStaticMethod<jboolean>(
+        "org/windrop/app/WinDropActivity",
+        "requestAllFilesAccess",
+        "()Z");
+#endif
+}
+
+void AppController::handleNativeStorageAccessChanged(bool granted, const QString &publicDir) {
+    AppController *inst = g_appControllerInstance.load();
+    if (!inst) return;
+    QMetaObject::invokeMethod(inst, [inst, granted, publicDir]() {
+        const bool changed = (inst->m_androidStorageGranted != granted);
+        inst->m_androidStorageGranted = granted;
+        if (granted && !publicDir.isEmpty() && inst->m_server) {
+            inst->m_server->setDownloadFolder(publicDir);
+        }
+        const QString label = granted
+            ? QStringLiteral("Download / WinDrop")
+            : QStringLiteral("Download / WinDrop (нужен доступ)");
+        if (inst->m_downloadFolder != label) {
+            inst->m_downloadFolder = label;
+            emit inst->downloadFolderChanged();
+        }
+        if (changed) {
+            emit inst->androidStorageStatusChanged();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void AppController::setQuickSaveMode(int mode) {
@@ -1730,7 +1812,18 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
     const QFileInfo fi(filePath);
     if (fi.exists() && fi.isDir()) {
 #ifdef Q_OS_ANDROID
-        QString title = fileName.isEmpty() ? QDir(fi.absoluteFilePath()).dirName() : fileName;
+        const QString folderName = QDir(fi.absoluteFilePath()).dirName();
+        const QString relSubDir = folderName.isEmpty()
+            ? QStringLiteral("WinDrop")
+            : QStringLiteral("WinDrop/%1").arg(folderName);
+        QJniObject jSub = QJniObject::fromString(relSubDir);
+        const jboolean opened = QJniObject::callStaticMethod<jboolean>(
+            "org/windrop/app/WinDropActivity",
+            "openPublicFolder",
+            "(Ljava/lang/String;)Z",
+            jSub.object<jstring>());
+        if (opened) return;
+        QString title = fileName.isEmpty() ? folderName : fileName;
         emit folderViewerRequested(fi.absoluteFilePath(), title);
         return;
 #else
