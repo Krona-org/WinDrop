@@ -11,7 +11,7 @@
 
 namespace WinDrop::Net {
 
-constexpr uint16_t PROTOCOL_MAGIC = 0x5744;
+constexpr uint16_t PROTOCOL_MAGIC = 0x5744;                 // WD - число заголовка для валидации проекта
 constexpr uint8_t PROTOCOL_VERSION = 3;                     // Кроссплатформенный UTF-8 протокол + senderDeviceId
 constexpr int DEFAULT_PORT = 8000;                          // Порт по умолчанию
 constexpr size_t CHUNK_SIZE = 512 * 1024;                   // 512 КБ чанк (высокая пропускная способность LAN/Wi-Fi)
@@ -55,7 +55,14 @@ enum class TargetMode : uint8_t {
     Group = 2      // Выбранной группе
 };
 
-enum class FileCategory : uint16_t { GenericFile = 0, Archive = 1, Video = 2, Audio = 3, Image = 4, Document = 5 };
+enum class FileCategory : uint16_t {
+    GenericFile = 0, //
+    Archive = 1,
+    Video = 2,
+    Audio = 3,
+    Image = 4,
+    Document = 5
+};
 
 #pragma pack(push, 1)
 struct PacketHeader {
@@ -149,6 +156,9 @@ inline void copyUtf8(char *dst, size_t dstSize, const std::string &src) {
     dst[n] = '\0';
 }
 
+/// @brief Представляет один пакет сетевого протокола WinDrop (заголовок + полезная нагрузка)
+/// @details Содержит фабричные методы сборки пакетов (MakeFileRequest, makeChunk) и
+/// метод serialize() для преобразования в плоский массив байтов перед отправкой по TCP
 class Packet {
   public:
     PacketHeader header{};
@@ -215,6 +225,11 @@ class Packet {
         return p;
     }
 
+    /// @brief Создает пакет чанка файла
+    /// @details Упаковывает ChunkHeader и сырые байты чанка в payload пакета
+    /// @param chunkIndex Порядковый номер чанка
+    /// @param bytes Срез байтов данных текущего чанка
+    /// @return Готовый к сериализации объект Packet
     static Packet makeChunk(uint64_t chunkIndex, std::span<const uint8_t> bytes) {
         Packet p(PacketType::FileDataChunk);
         ChunkHeader ch{};

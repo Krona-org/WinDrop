@@ -1,8 +1,6 @@
 #include "appcontroller.h"
 
 #include <QClipboard>
-#include <QJSEngine>
-#include <QQmlEngine>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -10,7 +8,9 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJSEngine>
 #include <QMetaObject>
+#include <QQmlEngine>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -24,18 +24,18 @@
 static std::atomic<AppController *> g_appControllerInstance{nullptr};
 
 #ifdef Q_OS_ANDROID
-extern "C" JNIEXPORT jboolean JNICALL
-Java_org_windrop_app_WinDropActivity_nativeHandleBack(JNIEnv *, jclass) {
+extern "C" JNIEXPORT jboolean JNICALL Java_org_windrop_app_WinDropActivity_nativeHandleBack(JNIEnv *, jclass) {
     return AppController::handleNativeAndroidBack() ? JNI_TRUE : JNI_FALSE;
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_windrop_app_WinDropActivity_nativeSetKeyboardHeight(JNIEnv *, jclass, jint heightDp) {
+extern "C" JNIEXPORT void JNICALL Java_org_windrop_app_WinDropActivity_nativeSetKeyboardHeight(JNIEnv *, jclass,
+                                                                                               jint heightDp) {
     AppController::setNativeKeyboardHeight(static_cast<int>(heightDp));
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_org_windrop_app_WinDropActivity_nativeOnShareReceived(JNIEnv *env, jclass, jobjectArray jPaths, jstring jText) {
+extern "C" JNIEXPORT void JNICALL Java_org_windrop_app_WinDropActivity_nativeOnShareReceived(JNIEnv *env, jclass,
+                                                                                             jobjectArray jPaths,
+                                                                                             jstring jText) {
     QStringList paths;
     if (jPaths) {
         const jsize len = env->GetArrayLength(jPaths);
@@ -73,15 +73,12 @@ AppController *AppController::create(QQmlEngine *qmlEngine, QJSEngine *jsEngine)
 }
 
 AppController::AppController(QObject *parent)
-    : QObject(parent)
-    , m_deviceModel(new DeviceListModel(this))
-    , m_chatModel(new ChatListModel(this))
-    , m_messageModel(new MessageListModel(this))
-    , m_auditModel(new WinDrop::Audit::AuditLogModel(this)) {
+    : QObject(parent), m_deviceModel(new DeviceListModel(this)), m_chatModel(new ChatListModel(this)),
+      m_messageModel(new MessageListModel(this)), m_auditModel(new WinDrop::Audit::AuditLogModel(this)) {
     g_appControllerInstance.store(this);
     m_server = new WinDrop::Net::Server(this);
 #ifdef Q_OS_ANDROID
-    m_downloadFolder = QStringLiteral("Загрузки/WinDrop");
+    m_downloadFolder = QStringLiteral("Загрузки/WinDrop"); // заглушка
 #else
     m_downloadFolder = QDir::toNativeSeparators(m_server->getDownloadFolder());
 #endif
@@ -89,11 +86,16 @@ AppController::AppController(QObject *parent)
 
     // Подтверждение входящего файла: от друзей (при включённом quickSaveFriends) принимаем автоматически по крипто-ID!
     // Для остальных отправителей запросы выстраиваются в строгую FIFO-очередь без перезаписи диалога.
-    m_server->setConfirmCallback([this](const QString &fileName, uint64_t size, const QString &sender, const QString &senderIp, const QString &senderDeviceId) -> bool {
+    m_server->setConfirmCallback([this](const QString &fileName, uint64_t size, const QString &sender,
+                                        const QString &senderIp, const QString &senderDeviceId) -> bool {
         bool autoAcceptFriend = false;
-        QMetaObject::invokeMethod(this, [this, senderIp, senderDeviceId, &autoAcceptFriend]() {
-            autoAcceptFriend = m_quickSaveFriends && m_chatModel && m_chatModel->isKnownFriend(senderIp, senderDeviceId);
-        }, Qt::BlockingQueuedConnection);
+        QMetaObject::invokeMethod(
+            this,
+            [this, senderIp, senderDeviceId, &autoAcceptFriend]() {
+                autoAcceptFriend =
+                    m_quickSaveFriends && m_chatModel && m_chatModel->isKnownFriend(senderIp, senderDeviceId);
+            },
+            Qt::BlockingQueuedConnection);
 
         if (autoAcceptFriend) {
             return true;
@@ -106,34 +108,37 @@ AppController::AppController(QObject *parent)
 
         {
             std::lock_guard<std::mutex> lock(m_confirmMutex);
-            if (m_shuttingDown) return false;
+            if (m_shuttingDown)
+                return false;
             m_confirmQueue.push_back(req);
         }
 
         // Обновляем окно подтверждения в UI-потоке (показываем первый в очереди + счётчик ожидающих)
-        QMetaObject::invokeMethod(this, [this]() {
-            QString fn, sz, snd;
-            size_t qSize = 0;
-            {
-                std::lock_guard<std::mutex> lock(m_confirmMutex);
-                qSize = m_confirmQueue.size();
-                if (qSize > 0) {
-                    const auto &front = m_confirmQueue.front();
-                    fn = front->fileName;
-                    sz = front->sizeStr;
-                    snd = (qSize > 1)
-                        ? QStringLiteral("%1 (+%2 в очереди)").arg(front->sender).arg(qSize - 1)
-                        : front->sender;
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                QString fn, sz, snd;
+                size_t qSize = 0;
+                {
+                    std::lock_guard<std::mutex> lock(m_confirmMutex);
+                    qSize = m_confirmQueue.size();
+                    if (qSize > 0) {
+                        const auto &front = m_confirmQueue.front();
+                        fn = front->fileName;
+                        sz = front->sizeStr;
+                        snd = (qSize > 1) ? QStringLiteral("%1 (+%2 в очереди)").arg(front->sender).arg(qSize - 1)
+                                          : front->sender;
+                    }
                 }
-            }
-            if (qSize > 0) {
-                m_incomingFileName = fn;
-                m_incomingFileSize = sz;
-                m_incomingSender = snd;
-                m_incomingPromptVisible = true;
-                emit incomingPromptChanged();
-            }
-        }, Qt::QueuedConnection);
+                if (qSize > 0) {
+                    m_incomingFileName = fn;
+                    m_incomingFileSize = sz;
+                    m_incomingSender = snd;
+                    m_incomingPromptVisible = true;
+                    emit incomingPromptChanged();
+                }
+            },
+            Qt::QueuedConnection);
 
         std::unique_lock<std::mutex> lock(m_confirmMutex);
         m_confirmCv.wait(lock, [this, &req]() { return req->decided || m_shuttingDown; });
@@ -142,12 +147,8 @@ AppController::AppController(QObject *parent)
 
     connect(m_server, &WinDrop::Net::Server::transferSessionStarted, this,
             [this](uint64_t transferId, const QString &fileName, uint64_t totalBytes, const QString &sender) {
-                startTransferSession(
-                    QStringLiteral("in_%1").arg(transferId),
-                    QStringLiteral("Приём от %1").arg(sender),
-                    fileName,
-                    formatSize(totalBytes),
-                    totalBytes);
+                startTransferSession(QStringLiteral("in_%1").arg(transferId), QStringLiteral("Приём от %1").arg(sender),
+                                     fileName, formatSize(totalBytes), totalBytes);
             });
 
     connect(m_server, &WinDrop::Net::Server::transferSessionProgress, this,
@@ -161,12 +162,14 @@ AppController::AppController(QObject *parent)
             });
 
     connect(m_server, &WinDrop::Net::Server::fileTransferCompletedFrom, this,
-            [this](const QString &fileName, const QString &savedPath, uint64_t totalBytes,
-                   const QString &sender, const QString &senderIp, const QString &senderDeviceId) {
+            [this](const QString &fileName, const QString &savedPath, uint64_t totalBytes, const QString &sender,
+                   const QString &senderIp, const QString &senderDeviceId) {
                 // Отображаем полученный файл прямо в переписке с отправителем
                 const QString targetChatId = m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
                 MessageItem msg;
-                msg.id = QStringLiteral("in_file_%1_%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(QRandomGenerator::global()->generate() & 0xFFFF);
+                msg.id = QStringLiteral("in_file_%1_%2")
+                             .arg(QDateTime::currentMSecsSinceEpoch())
+                             .arg(QRandomGenerator::global()->generate() & 0xFFFF);
                 msg.senderName = sender.isEmpty() ? senderIp : sender;
                 msg.senderId = senderDeviceId.isEmpty() ? senderIp : senderDeviceId;
                 msg.isOutgoing = false;
@@ -179,48 +182,48 @@ AppController::AppController(QObject *parent)
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
-                emit trayNotificationRequested(
-                    QStringLiteral("Файл от %1").arg(msg.senderName),
-                    QStringLiteral("%1 (%2)").arg(fileName, msg.extraInfo));
+                emit trayNotificationRequested(QStringLiteral("Файл от %1").arg(msg.senderName),
+                                               QStringLiteral("%1 (%2)").arg(fileName, msg.extraInfo));
                 emit activeChatChanged();
             });
 
     connect(m_server, &WinDrop::Net::Server::folderTransferCompletedFrom, this,
-            [this](const QString &folderName, const QString &savedPath, uint64_t totalBytes,
-                   uint32_t verifiedFiles, uint32_t corruptedFiles, bool rootHashMatch,
-                   const QString &sender, const QString &senderIp, const QString &senderDeviceId) {
+            [this](const QString &folderName, const QString &savedPath, uint64_t totalBytes, uint32_t verifiedFiles,
+                   uint32_t corruptedFiles, bool rootHashMatch, const QString &sender, const QString &senderIp,
+                   const QString &senderDeviceId) {
                 const QString integrityTag = (corruptedFiles == 0 && rootHashMatch)
-                    ? QStringLiteral("SHA-256 ✓")
-                    : QStringLiteral("повреждено: %1").arg(corruptedFiles);
+                                                 ? QStringLiteral("SHA-256 ✓")
+                                                 : QStringLiteral("повреждено: %1").arg(corruptedFiles);
 
                 const QString targetChatId = m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
                 MessageItem msg;
-                msg.id = QStringLiteral("in_dir_%1_%2").arg(QDateTime::currentMSecsSinceEpoch()).arg(QRandomGenerator::global()->generate() & 0xFFFF);
+                msg.id = QStringLiteral("in_dir_%1_%2")
+                             .arg(QDateTime::currentMSecsSinceEpoch())
+                             .arg(QRandomGenerator::global()->generate() & 0xFFFF);
                 msg.senderName = sender.isEmpty() ? senderIp : sender;
                 msg.senderId = senderDeviceId.isEmpty() ? senderIp : senderDeviceId;
                 msg.isOutgoing = false;
                 msg.type = MessageType::File;
                 msg.content = QStringLiteral("📁 %1").arg(folderName);
-                msg.extraInfo = QStringLiteral("%1 файлов • %2 • %3")
-                                    .arg(verifiedFiles)
-                                    .arg(formatSize(totalBytes), integrityTag);
+                msg.extraInfo =
+                    QStringLiteral("%1 файлов • %2 • %3").arg(verifiedFiles).arg(formatSize(totalBytes), integrityTag);
                 msg.filePath = savedPath;
                 msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
                 msg.isDelivered = true;
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
-                emit trayNotificationRequested(
-                    QStringLiteral("Каталог от %1").arg(msg.senderName),
-                    QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(verifiedFiles));
+                emit trayNotificationRequested(QStringLiteral("Каталог от %1").arg(msg.senderName),
+                                               QStringLiteral("📁 %1 (%2 файлов)").arg(folderName).arg(verifiedFiles));
                 emit activeChatChanged();
             });
 
     connect(m_server, &WinDrop::Net::Server::textMessageReceivedFrom, this,
-            [this](const QString &sender, const QString &senderIp, const QString &senderDeviceId, const QString &text, bool isBroadcast) {
+            [this](const QString &sender, const QString &senderIp, const QString &senderDeviceId, const QString &text,
+                   bool isBroadcast) {
                 const QString targetChatId = isBroadcast
-                    ? QStringLiteral("broadcast")
-                    : m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
+                                                 ? QStringLiteral("broadcast")
+                                                 : m_chatModel->ensurePeerChat(sender, senderIp, senderDeviceId, 8000);
 
                 MessageItem msg;
                 msg.id = QStringLiteral("in_%1").arg(QDateTime::currentMSecsSinceEpoch());
@@ -234,42 +237,39 @@ AppController::AppController(QObject *parent)
 
                 const bool isViewingThisChat = (m_currentTabIndex == 0 && m_activeChatId == targetChatId);
                 recordChatMessage(targetChatId, msg, !isViewingThisChat);
-                emit trayNotificationRequested(
-                    isBroadcast ? QStringLiteral("Общий чат • %1").arg(msg.senderName) : msg.senderName,
-                    text.left(120));
+                emit trayNotificationRequested(isBroadcast ? QStringLiteral("Общий чат • %1").arg(msg.senderName)
+                                                           : msg.senderName,
+                                               text.left(120));
                 emit activeChatChanged();
             });
 
     m_client = new WinDrop::Net::Client(this);
 
-    connect(m_client, &WinDrop::Net::Client::transferProgress, this,
-            [this](uint64_t sent, uint64_t total) {
-                updateTransferSession(QStringLiteral("out_client"), sent, total);
-            });
+    connect(m_client, &WinDrop::Net::Client::transferProgress, this, [this](uint64_t sent, uint64_t total) {
+        updateTransferSession(QStringLiteral("out_client"), sent, total);
+    });
 
-    connect(m_client, &WinDrop::Net::Client::transferCompleted, this,
-            [this](const QString &, uint64_t) {
-                if (m_fileJobRunning && !m_currentFileJob.messageId.isEmpty()) {
-                    markMessageDeliveredInHistory(m_currentFileJob.chatId, m_currentFileJob.messageId);
-                }
-                m_fileJobRunning = false;
-                if (!m_fileQueue.empty()) {
-                    processNextFileJob();
-                } else {
-                    finishTransferSession(QStringLiteral("out_client"), QStringLiteral("✓ Успешно отправлено!"), true);
-                }
-            });
+    connect(m_client, &WinDrop::Net::Client::transferCompleted, this, [this](const QString &, uint64_t) {
+        if (m_fileJobRunning && !m_currentFileJob.messageId.isEmpty()) {
+            markMessageDeliveredInHistory(m_currentFileJob.chatId, m_currentFileJob.messageId);
+        }
+        m_fileJobRunning = false;
+        if (!m_fileQueue.empty()) {
+            processNextFileJob();
+        } else {
+            finishTransferSession(QStringLiteral("out_client"), QStringLiteral("✓ Успешно отправлено!"), true);
+        }
+    });
 
-    connect(m_client, &WinDrop::Net::Client::transferFailed, this,
-            [this](const QString &err) {
-                m_fileJobRunning = false;
-                if (!m_fileQueue.empty()) {
-                    processNextFileJob();
-                } else {
-                    finishTransferSession(QStringLiteral("out_client"), QString(), false);
-                }
-                emit notificationRequested(QStringLiteral("Передача отклонена"), err, true);
-            });
+    connect(m_client, &WinDrop::Net::Client::transferFailed, this, [this](const QString &err) {
+        m_fileJobRunning = false;
+        if (!m_fileQueue.empty()) {
+            processNextFileJob();
+        } else {
+            finishTransferSession(QStringLiteral("out_client"), QString(), false);
+        }
+        emit notificationRequested(QStringLiteral("Передача отклонена"), err, true);
+    });
 
     m_discovery = new WinDrop::Net::DiscoveryService(this);
     connect(m_discovery, &WinDrop::Net::DiscoveryService::devicesUpdated, this,
@@ -292,10 +292,7 @@ AppController::AppController(QObject *parent)
 
 #ifdef Q_OS_ANDROID
     // Если приложение было запущено через системное «Поделиться → WinDrop», забираем отложенные файлы
-    QJniObject::callStaticMethod<void>(
-        "org/windrop/app/WinDropActivity",
-        "dispatchPendingShareIfAny",
-        "()V");
+    QJniObject::callStaticMethod<void>("org/windrop/app/WinDropActivity", "dispatchPendingShareIfAny", "()V");
 #endif
 }
 
@@ -334,7 +331,8 @@ QVariantList AppController::profiles() const {
 }
 
 QString AppController::myInviteCode() const {
-    if (!m_vault.isUnlocked()) return {};
+    if (!m_vault.isUnlocked())
+        return {};
     return m_vault.generateInviteCode(m_localIp, serverPort());
 }
 
@@ -351,18 +349,14 @@ void AppController::finishUnlockInitialization(const QString &auditMessage) {
     selectChat(QStringLiteral("broadcast"));
     startNetworkServices();
 
-    WinDrop::Audit::AuditLogger::instance().log(
-        QStringLiteral("AUTH"), QStringLiteral("SUCCESS"),
-        m_vault.identity().deviceId,
-        auditMessage);
+    WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("AUTH"), QStringLiteral("SUCCESS"),
+                                                m_vault.identity().deviceId, auditMessage);
 
     emit profilesChanged();
     emit authStateChanged();
 }
 
-bool AppController::createProfile(const QString &displayName,
-                                  const QString &password,
-                                  const QString &confirmPassword,
+bool AppController::createProfile(const QString &displayName, const QString &password, const QString &confirmPassword,
                                   bool rememberMe) {
     if (password != confirmPassword) {
         m_authError = QStringLiteral("Пароли не совпадают.");
@@ -382,28 +376,22 @@ bool AppController::createProfile(const QString &displayName,
     return true;
 }
 
-bool AppController::unlockProfile(const QString &profileId,
-                                  const QString &password,
-                                  bool rememberMe) {
+bool AppController::unlockProfile(const QString &profileId, const QString &password, bool rememberMe) {
     QString err;
     if (!m_vault.unlockProfile(profileId, password, rememberMe, err)) {
         m_authError = err;
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("AUTH"), QStringLiteral("WARN"),
-            profileId.isEmpty() ? QStringLiteral("local") : profileId,
+            QStringLiteral("AUTH"), QStringLiteral("WARN"), profileId.isEmpty() ? QStringLiteral("local") : profileId,
             QStringLiteral("Неудачная попытка разблокировки профиля: неверный пароль"));
         emit authErrorChanged();
         return false;
     }
 
-    finishUnlockInitialization(
-        QStringLiteral("Профиль «%1» успешно разблокирован").arg(m_vault.displayName()));
+    finishUnlockInitialization(QStringLiteral("Профиль «%1» успешно разблокирован").arg(m_vault.displayName()));
     return true;
 }
 
-bool AppController::importProfile(const QUrl &fileUrl,
-                                  const QString &password,
-                                  bool rememberMe) {
+bool AppController::importProfile(const QUrl &fileUrl, const QString &password, bool rememberMe) {
     const QString sourcePath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
     if (sourcePath.isEmpty()) {
         m_authError = QStringLiteral("Выберите файл профиля (.wdv).");
@@ -414,22 +402,21 @@ bool AppController::importProfile(const QUrl &fileUrl,
     QString err;
     if (!m_vault.importVaultFromFile(sourcePath, password, rememberMe, err)) {
         m_authError = err;
-        WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("AUTH"), QStringLiteral("WARN"),
-            QStringLiteral("import"),
-            QStringLiteral("Ошибка импорта профиля .wdv: %1").arg(err));
+        WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("AUTH"), QStringLiteral("WARN"),
+                                                    QStringLiteral("import"),
+                                                    QStringLiteral("Ошибка импорта профиля .wdv: %1").arg(err));
         emit authErrorChanged();
         return false;
     }
 
-    finishUnlockInitialization(
-        QStringLiteral("Импортирован профиль «%1» (%2) с другого устройства")
-            .arg(m_vault.displayName(), m_vault.identity().deviceId));
+    finishUnlockInitialization(QStringLiteral("Импортирован профиль «%1» (%2) с другого устройства")
+                                   .arg(m_vault.displayName(), m_vault.identity().deviceId));
     return true;
 }
 
 void AppController::exportProfileToDownloads() {
-    if (!m_vault.isUnlocked()) return;
+    if (!m_vault.isUnlocked())
+        return;
 
     // Перед экспортом гарантированно сохраняем самые свежие чаты и друзей
     persistFriendsToVault();
@@ -437,7 +424,8 @@ void AppController::exportProfileToDownloads() {
     QString safeName = m_deviceAlias;
     safeName.replace(QRegularExpression(QStringLiteral("[^\\w\\-А-Яа-яЁё]+")), QStringLiteral("_"));
     safeName = safeName.trimmed();
-    if (safeName.isEmpty()) safeName = QStringLiteral("WinDrop_Profile");
+    if (safeName.isEmpty())
+        safeName = QStringLiteral("WinDrop_Profile");
     const QString fileName = QStringLiteral("%1_%2.wdv").arg(safeName, myDeviceId());
 
     QString err;
@@ -451,36 +439,33 @@ void AppController::exportProfileToDownloads() {
     }
     QJniObject jSrc = QJniObject::fromString(tmpPath);
     QJniObject jName = QJniObject::fromString(fileName);
-    QJniObject uriObj = QJniObject::callStaticObjectMethod(
-        "org/windrop/app/WinDropActivity",
-        "saveToPublicDownloads",
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-        jSrc.object<jstring>(),
-        jName.object<jstring>());
+    QJniObject uriObj = QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "saveToPublicDownloads",
+                                                           "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                                                           jSrc.object<jstring>(), jName.object<jstring>());
     QFile::remove(tmpPath);
 
     const QString contentUri = uriObj.isValid() ? uriObj.toString() : QString();
     if (contentUri.isEmpty()) {
-        emit notificationRequested(
-            QStringLiteral("Ошибка экспорта"),
-            QStringLiteral("Не удалось сохранить файл профиля в «Загрузки/WinDrop»."),
-            true);
+        emit notificationRequested(QStringLiteral("Ошибка экспорта"),
+                                   QStringLiteral("Не удалось сохранить файл профиля в «Загрузки/WinDrop»."), true);
         return;
     }
 
     WinDrop::Audit::AuditLogger::instance().log(
-        QStringLiteral("AUTH"), QStringLiteral("INFO"),
-        myDeviceId(),
+        QStringLiteral("AUTH"), QStringLiteral("INFO"), myDeviceId(),
         QStringLiteral("Профиль «%1» экспортирован в Загрузки/WinDrop/%2").arg(m_deviceAlias, fileName));
 
     emit notificationRequested(
         QStringLiteral("Профиль экспортирован"),
-        QStringLiteral("Файл «%1» сохранён в папку «Загрузки/WinDrop».\n\nПередайте его на компьютер или другой телефон (можно прямо через WinDrop) и на экране входа нажмите «Импорт .wdv» — введите ваш мастер-пароль, и вы войдёте в этот же аккаунт со всеми ключами, друзьями и перепиской.")
+        QStringLiteral("Файл «%1» сохранён в папку «Загрузки/WinDrop».\n\nПередайте его на компьютер или другой "
+                       "телефон (можно прямо через WinDrop) и на экране входа нажмите «Импорт .wdv» — введите ваш "
+                       "мастер-пароль, и вы войдёте в этот же аккаунт со всеми ключами, друзьями и перепиской.")
             .arg(fileName),
         false);
 #else
     QDir outDir(m_downloadFolder);
-    if (!outDir.exists()) outDir.mkpath(QStringLiteral("."));
+    if (!outDir.exists())
+        outDir.mkpath(QStringLiteral("."));
     const QString targetPath = QDir::toNativeSeparators(outDir.filePath(fileName));
     if (!m_vault.exportCurrentVault(targetPath, err)) {
         emit notificationRequested(QStringLiteral("Ошибка экспорта"), err, true);
@@ -488,29 +473,28 @@ void AppController::exportProfileToDownloads() {
     }
 
     WinDrop::Audit::AuditLogger::instance().log(
-        QStringLiteral("AUTH"), QStringLiteral("INFO"),
-        myDeviceId(),
+        QStringLiteral("AUTH"), QStringLiteral("INFO"), myDeviceId(),
         QStringLiteral("Профиль «%1» экспортирован в %2").arg(m_deviceAlias, targetPath));
 
-    emit notificationRequested(
-        QStringLiteral("Профиль экспортирован"),
-        QStringLiteral("Зашифрованный профиль сохранён:\n%1\n\nПередайте этот файл на телефон или другой ПК и на экране входа выберите «Импорт .wdv». Введите ваш мастер-пароль — откроется этот же аккаунт со всеми друзьями и историей.")
-            .arg(targetPath),
-        false);
+    emit notificationRequested(QStringLiteral("Профиль экспортирован"),
+                               QStringLiteral("Зашифрованный профиль сохранён:\n%1\n\nПередайте этот файл на телефон "
+                                              "или другой ПК и на экране входа выберите «Импорт .wdv». Введите ваш "
+                                              "мастер-пароль — откроется этот же аккаунт со всеми друзьями и историей.")
+                                   .arg(targetPath),
+                               false);
 #endif
 }
 
 bool AppController::deleteLocalProfile(const QString &profileId) {
-    if (profileId.isEmpty()) return false;
+    if (profileId.isEmpty())
+        return false;
     if (m_vault.isUnlocked() && m_vault.activeProfileId() == profileId) {
         lockProfile();
     }
     const bool ok = WinDrop::Security::ProfileVault::deleteProfile(profileId);
     if (ok) {
-        WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("AUTH"), QStringLiteral("INFO"),
-            profileId,
-            QStringLiteral("Локальный профиль удалён с устройства"));
+        WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("AUTH"), QStringLiteral("INFO"), profileId,
+                                                    QStringLiteral("Локальный профиль удалён с устройства"));
         emit profilesChanged();
         emit authStateChanged();
     }
@@ -525,10 +509,8 @@ void AppController::lockProfile() {
     m_pendingDeliveries.clear();
     m_fileQueue.clear();
     m_fileJobRunning = false;
-    WinDrop::Audit::AuditLogger::instance().log(
-        QStringLiteral("AUTH"), QStringLiteral("INFO"),
-        prevId,
-        QStringLiteral("Выход из аккаунта, ключи очищены из памяти"));
+    WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("AUTH"), QStringLiteral("INFO"), prevId,
+                                                QStringLiteral("Выход из аккаунта, ключи очищены из памяти"));
     m_chatHistory.clear();
     m_messageModel->clear();
     m_chatModel->resetToDefault();
@@ -552,63 +534,66 @@ void AppController::clearAuthError() {
 
 void AppController::copyInviteCode() {
     const QString code = myInviteCode();
-    if (code.isEmpty()) return;
+    if (code.isEmpty())
+        return;
     if (QClipboard *cb = QGuiApplication::clipboard()) {
         cb->setText(code);
         emit notificationRequested(
             QStringLiteral("Код-приглашение скопирован"),
-            QStringLiteral("Передайте этот код другу — он содержит ваш криптографический ключ и ID (%1).").arg(myDeviceId()),
+            QStringLiteral("Передайте этот код другу — он содержит ваш криптографический ключ и ID (%1).")
+                .arg(myDeviceId()),
             false);
     }
 }
 
 void AppController::copyDeviceId() {
     const QString id = myDeviceId();
-    if (id.isEmpty()) return;
+    if (id.isEmpty())
+        return;
     if (QClipboard *cb = QGuiApplication::clipboard()) {
         cb->setText(id);
-        emit notificationRequested(
-            QStringLiteral("ID скопирован"),
-            QStringLiteral("Ваш уникальный идентификатор %1 скопирован в буфер обмена.").arg(id),
-            false);
+        emit notificationRequested(QStringLiteral("ID скопирован"),
+                                   QStringLiteral("Ваш уникальный идентификатор %1 скопирован в буфер обмена.").arg(id),
+                                   false);
     }
 }
 
 void AppController::startNetworkServices() {
-    if (!m_vault.isUnlocked()) return;
+    if (!m_vault.isUnlocked())
+        return;
     m_localIp = WinDrop::Net::Server::getLocalIpAddress();
     m_server->start(8000);
     m_discovery->stop();
-    m_discovery->start(
-        m_deviceAlias,
-        m_localIp,
-        m_server->getPort(),
-        m_vault.identity().deviceId,
-        m_vault.identity().publicKeyBlob,
-        m_vault.identity().privateKeyBlob);
+    m_discovery->start(m_deviceAlias, m_localIp, m_server->getPort(), m_vault.identity().deviceId,
+                       m_vault.identity().publicKeyBlob, m_vault.identity().privateKeyBlob);
     emit networkStatusChanged();
 }
 
 void AppController::stopNetworkServices() {
-    if (m_discovery) m_discovery->stop();
-    if (m_server) m_server->stop();
+    if (m_discovery)
+        m_discovery->stop();
+    if (m_server)
+        m_server->stop();
     emit networkStatusChanged();
 }
 
 void AppController::persistFriendsToVault() {
-    if (!m_vault.isUnlocked()) return;
+    if (!m_vault.isUnlocked())
+        return;
     if (m_saveHistory) {
         m_vault.setChatHistory(m_chatHistory);
     }
     m_vault.setPendingDeliveries(m_pendingDeliveries);
-    m_vault.setFriends(m_chatModel->exportSavedChats(m_saveHistory ? m_chatHistory : QHash<QString, std::vector<MessageItem>>{}));
+    m_vault.setFriends(
+        m_chatModel->exportSavedChats(m_saveHistory ? m_chatHistory : QHash<QString, std::vector<MessageItem>>{}));
 }
 
 // ======================== Settings & Device ========================
 
 void AppController::setDeviceAlias(const QString &alias) {
     const QString trimmed = alias.trimmed();
-    if (trimmed.isEmpty() || trimmed == m_deviceAlias) return;
+    if (trimmed.isEmpty() || trimmed == m_deviceAlias)
+        return;
     m_deviceAlias = trimmed;
     if (m_vault.isUnlocked()) {
         m_vault.setDisplayName(trimmed);
@@ -618,13 +603,8 @@ void AppController::setDeviceAlias(const QString &alias) {
 
     if (m_vault.isUnlocked() && m_discovery && m_server) {
         m_discovery->stop();
-        m_discovery->start(
-            m_deviceAlias,
-            m_localIp,
-            m_server->getPort(),
-            m_vault.identity().deviceId,
-            m_vault.identity().publicKeyBlob,
-            m_vault.identity().privateKeyBlob);
+        m_discovery->start(m_deviceAlias, m_localIp, m_server->getPort(), m_vault.identity().deviceId,
+                           m_vault.identity().publicKeyBlob, m_vault.identity().privateKeyBlob);
         emit networkStatusChanged();
     }
 }
@@ -638,9 +618,11 @@ bool AppController::serverRunning() const {
 }
 
 void AppController::setDownloadFolder(const QString &path) {
-    if (path.isEmpty()) return;
+    if (path.isEmpty())
+        return;
     const QString nativePath = QDir::toNativeSeparators(path);
-    if (nativePath == m_downloadFolder) return;
+    if (nativePath == m_downloadFolder)
+        return;
     m_downloadFolder = nativePath;
     if (m_server) {
         m_server->setDownloadFolder(path);
@@ -656,7 +638,8 @@ void AppController::setDownloadFolderFromUrl(const QUrl &folderUrl) {
 }
 
 void AppController::setQuickSaveMode(int mode) {
-    if (mode < 0 || mode > 2 || mode == m_quickSaveMode) return;
+    if (mode < 0 || mode > 2 || mode == m_quickSaveMode)
+        return;
     m_quickSaveMode = mode;
     if (m_server) {
         m_server->setQuickSave(m_quickSaveMode == 2);
@@ -669,19 +652,22 @@ void AppController::setQuickSave(bool enabled) {
 }
 
 void AppController::setQuickSaveFriends(bool enabled) {
-    if (m_quickSaveFriends == enabled) return;
+    if (m_quickSaveFriends == enabled)
+        return;
     m_quickSaveFriends = enabled;
     emit quickSaveChanged();
 }
 
 void AppController::setAnimationsEnabled(bool enabled) {
-    if (m_animationsEnabled == enabled) return;
+    if (m_animationsEnabled == enabled)
+        return;
     m_animationsEnabled = enabled;
     emit animationsEnabledChanged();
 }
 
 void AppController::setSaveHistory(bool enabled) {
-    if (m_saveHistory == enabled) return;
+    if (m_saveHistory == enabled)
+        return;
     m_saveHistory = enabled;
     emit saveHistoryChanged();
     if (!m_saveHistory && m_vault.isUnlocked()) {
@@ -713,19 +699,14 @@ QString AppController::selectionIcon() const {
     if (first.type == PayloadType::Text || first.type == PayloadType::Clipboard) {
         return QStringLiteral("qrc:/resources/icons/text.svg");
     }
-    if (first.type == PayloadType::Media ||
-        pName.endsWith(".png") || pName.endsWith(".jpg") ||
-        pName.endsWith(".jpeg") || pName.endsWith(".gif") ||
-        pName.endsWith(".webp") || pName.endsWith(".svg") ||
-        pName.endsWith(".mp4") || pName.endsWith(".mkv") ||
-        pName.endsWith(".avi") || pName.endsWith(".mov") ||
-        pName.endsWith(".webm") || pName.endsWith(".mp3") ||
-        pName.endsWith(".wav") || pName.endsWith(".flac") ||
+    if (first.type == PayloadType::Media || pName.endsWith(".png") || pName.endsWith(".jpg") ||
+        pName.endsWith(".jpeg") || pName.endsWith(".gif") || pName.endsWith(".webp") || pName.endsWith(".svg") ||
+        pName.endsWith(".mp4") || pName.endsWith(".mkv") || pName.endsWith(".avi") || pName.endsWith(".mov") ||
+        pName.endsWith(".webm") || pName.endsWith(".mp3") || pName.endsWith(".wav") || pName.endsWith(".flac") ||
         pName.endsWith(".ogg") || pName.endsWith(".aac")) {
         return QStringLiteral("qrc:/resources/icons/image.svg");
     }
-    if (pName.endsWith(".zip") || pName.endsWith(".rar") ||
-        pName.endsWith(".7z") || pName.endsWith(".tar") ||
+    if (pName.endsWith(".zip") || pName.endsWith(".rar") || pName.endsWith(".7z") || pName.endsWith(".tar") ||
         pName.endsWith(".gz") || pName.endsWith(".iso")) {
         return QStringLiteral("qrc:/resources/icons/folder.svg");
     }
@@ -789,35 +770,30 @@ QString AppController::activeChatSafetyCode() const {
     if (!chat || chat->publicKey.isEmpty() || !m_vault.isUnlocked()) {
         return QStringLiteral("--- ---");
     }
-    return WinDrop::Security::CryptoEngine::computeSafetyCode(
-        m_vault.identity().publicKeyBlob,
-        chat->publicKey);
+    return WinDrop::Security::CryptoEngine::computeSafetyCode(m_vault.identity().publicKeyBlob, chat->publicKey);
 }
 
 // ======================== File & Transfer Actions ========================
 
 void AppController::selectLocalFiles(const QList<QUrl> &urls) {
-    if (urls.isEmpty()) return;
+    if (urls.isEmpty())
+        return;
 
     m_selectedPayload.clear();
     m_selectedFilePath.clear();
 
     for (const QUrl &url : urls) {
         const QString localPath = url.isLocalFile() ? url.toLocalFile() : url.toString();
-        if (localPath.isEmpty()) continue;
+        if (localPath.isEmpty())
+            continue;
 
         m_selectedFilePath = localPath;
         QFileInfo fi(localPath);
         PayloadType type = fi.isDir() ? PayloadType::Folder : PayloadType::File;
         QString sizeStr = fi.isDir() ? QStringLiteral("Папка") : formatSize(static_cast<uint64_t>(fi.size()));
 
-        m_selectedPayload.push_back({
-            QStringLiteral("file_%1").arg(m_selectedPayload.size()),
-            fi.fileName(),
-            sizeStr,
-            type,
-            QString()
-        });
+        m_selectedPayload.push_back(
+            {QStringLiteral("file_%1").arg(m_selectedPayload.size()), fi.fileName(), sizeStr, type, QString()});
     }
 
     if (!m_selectedPayload.empty()) {
@@ -828,34 +804,26 @@ void AppController::selectLocalFiles(const QList<QUrl> &urls) {
 
 void AppController::selectLocalFolder(const QUrl &folderUrl) {
     const QString localPath = folderUrl.isLocalFile() ? folderUrl.toLocalFile() : folderUrl.toString();
-    if (localPath.isEmpty()) return;
+    if (localPath.isEmpty())
+        return;
 
     QFileInfo fi(localPath);
     m_selectedFilePath = localPath;
     m_selectedPayload.clear();
-    m_selectedPayload.push_back({
-        QStringLiteral("id_dir"),
-        fi.fileName(),
-        QStringLiteral("Папка"),
-        PayloadType::Folder,
-        QString()
-    });
+    m_selectedPayload.push_back(
+        {QStringLiteral("id_dir"), fi.fileName(), QStringLiteral("Папка"), PayloadType::Folder, QString()});
     emit selectionChanged();
 }
 
 void AppController::selectTextMessage(const QString &text) {
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty()) return;
+    if (trimmed.isEmpty())
+        return;
 
     m_selectedFilePath.clear();
     m_selectedPayload.clear();
-    m_selectedPayload.push_back({
-        QStringLiteral("id_text"),
-        QStringLiteral("Текстовое сообщение"),
-        QStringLiteral("%1 байт").arg(trimmed.toUtf8().size()),
-        PayloadType::Text,
-        trimmed
-    });
+    m_selectedPayload.push_back({QStringLiteral("id_text"), QStringLiteral("Текстовое сообщение"),
+                                 QStringLiteral("%1 байт").arg(trimmed.toUtf8().size()), PayloadType::Text, trimmed});
     emit selectionChanged();
 }
 
@@ -865,25 +833,19 @@ void AppController::selectFromClipboard() {
     if (!text.isEmpty()) {
         m_selectedFilePath.clear();
         m_selectedPayload.clear();
-        m_selectedPayload.push_back({
-            QStringLiteral("id_clip"),
-            QStringLiteral("Буфер обмена"),
-            QStringLiteral("%1 байт").arg(text.toUtf8().size()),
-            PayloadType::Clipboard,
-            text
-        });
+        m_selectedPayload.push_back({QStringLiteral("id_clip"), QStringLiteral("Буфер обмена"),
+                                     QStringLiteral("%1 байт").arg(text.toUtf8().size()), PayloadType::Clipboard,
+                                     text});
         emit selectionChanged();
     } else {
-        emit notificationRequested(
-            QStringLiteral("Буфер обмена"),
-            QStringLiteral("Буфер обмена пуст."),
-            false);
+        emit notificationRequested(QStringLiteral("Буфер обмена"), QStringLiteral("Буфер обмена пуст."), false);
     }
 }
 
 void AppController::handleDroppedText(const QString &text) {
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty()) return;
+    if (trimmed.isEmpty())
+        return;
     selectTextMessage(trimmed);
     emit switchTabRequested(1);
 }
@@ -896,7 +858,8 @@ void AppController::clearSelection() {
 
 void AppController::sendToDevice(const QString &deviceId) {
     const DeviceItem *dev = m_deviceModel->findById(deviceId);
-    if (!dev) return;
+    if (!dev)
+        return;
 
     if (m_selectedPayload.empty()) {
         emit notificationRequested(
@@ -911,16 +874,16 @@ void AppController::sendToDevice(const QString &deviceId) {
     if (dev->id.contains(':')) {
         bool ok = false;
         int p = dev->id.section(':', -1).toInt(&ok);
-        if (ok && p > 0) targetPort = p;
+        if (ok && p > 0)
+            targetPort = p;
     }
 
     const auto &first = m_selectedPayload.front();
     if (first.type == PayloadType::Text || first.type == PayloadType::Clipboard) {
-        m_client->sendMessageAsync(dev->ip, targetPort, m_deviceAlias, dev->alias, first.preview, WinDrop::Net::TargetMode::Direct, myDeviceId());
-        emit notificationRequested(
-            QStringLiteral("Отправлено"),
-            QStringLiteral("Текстовое сообщение отправлено на %1.").arg(dev->alias),
-            false);
+        m_client->sendMessageAsync(dev->ip, targetPort, m_deviceAlias, dev->alias, first.preview,
+                                   WinDrop::Net::TargetMode::Direct, myDeviceId());
+        emit notificationRequested(QStringLiteral("Отправлено"),
+                                   QStringLiteral("Текстовое сообщение отправлено на %1.").arg(dev->alias), false);
         return;
     }
 
@@ -933,25 +896,28 @@ void AppController::sendToDevice(const QString &deviceId) {
         return;
     }
 
-    startTransferUi(QStringLiteral("Передача на %1").arg(dev->alias),
-                    first.name, first.sizeStr);
+    startTransferUi(QStringLiteral("Передача на %1").arg(dev->alias), first.name, first.sizeStr);
 
     if (QFileInfo(m_selectedFilePath).isDir()) {
-        m_client->sendFolderAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias, WinDrop::Net::TargetMode::Direct, myDeviceId());
+        m_client->sendFolderAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias,
+                                  WinDrop::Net::TargetMode::Direct, myDeviceId());
     } else {
-        m_client->sendFileAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias, WinDrop::Net::TargetMode::Direct, myDeviceId());
+        m_client->sendFileAsync(dev->ip, targetPort, m_selectedFilePath, m_deviceAlias, dev->alias,
+                                WinDrop::Net::TargetMode::Direct, myDeviceId());
     }
 }
 
 void AppController::addManualDevice(const QString &ipInput) {
     QString cleanIp = ipInput.trimmed();
-    if (cleanIp.isEmpty()) return;
+    if (cleanIp.isEmpty())
+        return;
 
     int port = 8000;
     if (cleanIp.contains(':')) {
         bool ok = false;
         int parsedPort = cleanIp.section(':', -1).toInt(&ok);
-        if (ok && parsedPort > 0) port = parsedPort;
+        if (ok && parsedPort > 0)
+            port = parsedPort;
         cleanIp = cleanIp.section(':', 0, 0);
     }
 
@@ -981,13 +947,15 @@ void AppController::cancelTransfer() {
 }
 
 void AppController::restartServer() {
-    if (!m_vault.isUnlocked()) return;
+    if (!m_vault.isUnlocked())
+        return;
     stopNetworkServices();
     startNetworkServices();
 }
 
 void AppController::stopServer() {
-    if (!m_server) return;
+    if (!m_server)
+        return;
     m_server->stop();
     emit networkStatusChanged();
 }
@@ -1009,8 +977,8 @@ void AppController::respondIncomingTransfer(bool accepted) {
             nextFile = next->fileName;
             nextSize = next->sizeStr;
             nextSender = (m_confirmQueue.size() > 1)
-                ? QStringLiteral("%1 (+%2 в очереди)").arg(next->sender).arg(m_confirmQueue.size() - 1)
-                : next->sender;
+                             ? QStringLiteral("%1 (+%2 в очереди)").arg(next->sender).arg(m_confirmQueue.size() - 1)
+                             : next->sender;
         }
     }
     m_confirmCv.notify_all();
@@ -1036,7 +1004,8 @@ void AppController::setCurrentTabIndex(int index) {
 }
 
 void AppController::selectChat(const QString &chatId) {
-    if (chatId.isEmpty()) return;
+    if (chatId.isEmpty())
+        return;
     m_activeChatId = chatId;
     m_chatModel->clearUnread(chatId);
     m_messageModel->setMessages(m_chatHistory.value(chatId));
@@ -1049,10 +1018,12 @@ void AppController::setChatFilter(const QString &filter) {
 
 void AppController::sendChatMessage(const QString &text) {
     const QString trimmed = text.trimmed();
-    if (trimmed.isEmpty()) return;
+    if (trimmed.isEmpty())
+        return;
 
     const auto *chat = m_chatModel->findById(m_activeChatId);
-    if (!chat) return;
+    if (!chat)
+        return;
 
     const QString msgId = QStringLiteral("out_%1").arg(QDateTime::currentMSecsSinceEpoch());
     bool deliveredNow = true;
@@ -1063,24 +1034,28 @@ void AppController::sendChatMessage(const QString &text) {
             if (dev.id.contains(':')) {
                 bool ok = false;
                 int p = dev.id.section(':', -1).toInt(&ok);
-                if (ok && p > 0) port = p;
+                if (ok && p > 0)
+                    port = p;
             }
-            m_client->sendMessageAsync(dev.ip, port, m_deviceAlias, QStringLiteral("ALL"), trimmed, WinDrop::Net::TargetMode::Broadcast, myDeviceId());
+            m_client->sendMessageAsync(dev.ip, port, m_deviceAlias, QStringLiteral("ALL"), trimmed,
+                                       WinDrop::Net::TargetMode::Broadcast, myDeviceId());
         }
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
-            QStringLiteral("broadcast"),
+            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"), QStringLiteral("broadcast"),
             QStringLiteral("Отправлено сообщение всем в LAN (%1 узлов, %2 байт)")
-                .arg(m_discoveredDevices.size()).arg(trimmed.toUtf8().size()));
+                .arg(m_discoveredDevices.size())
+                .arg(trimmed.toUtf8().size()));
     } else if (chat->isGroup) {
         int sentOnline = 0;
         int queuedOffline = 0;
         const QString groupPayload = QStringLiteral("[%1] %2").arg(chat->title, trimmed);
         for (const QString &memberId : chat->memberIds) {
             const auto *m = m_chatModel->findById(memberId);
-            if (!m) continue;
+            if (!m)
+                continue;
             if (m->isOnline && !m->ip.isEmpty()) {
-                m_client->sendMessageAsync(m->ip, m->port, m_deviceAlias, m->title, groupPayload, WinDrop::Net::TargetMode::Group, myDeviceId());
+                m_client->sendMessageAsync(m->ip, m->port, m_deviceAlias, m->title, groupPayload,
+                                           WinDrop::Net::TargetMode::Group, myDeviceId());
                 ++sentOnline;
             } else {
                 m_pendingDeliveries.push_back({memberId, msgId, false, groupPayload, true});
@@ -1089,25 +1064,24 @@ void AppController::sendChatMessage(const QString &text) {
         }
         deliveredNow = (queuedOffline == 0 && sentOnline > 0);
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
-            chat->title,
+            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"), chat->title,
             QStringLiteral("Групповое сообщение [Group]: отправлено %1 онлайн, в очереди %2 оффлайн")
-                .arg(sentOnline).arg(queuedOffline));
+                .arg(sentOnline)
+                .arg(queuedOffline));
     } else {
         if (chat->isOnline && !chat->ip.isEmpty()) {
-            m_client->sendMessageAsync(chat->ip, chat->port, m_deviceAlias, chat->title, trimmed, WinDrop::Net::TargetMode::Direct, myDeviceId());
-            WinDrop::Audit::AuditLogger::instance().log(
-                QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
-                chat->ip,
-                QStringLiteral("Отправлено сообщение для %1 [Direct, %2 байт]")
-                    .arg(chat->title).arg(trimmed.toUtf8().size()));
+            m_client->sendMessageAsync(chat->ip, chat->port, m_deviceAlias, chat->title, trimmed,
+                                       WinDrop::Net::TargetMode::Direct, myDeviceId());
+            WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"), chat->ip,
+                                                        QStringLiteral("Отправлено сообщение для %1 [Direct, %2 байт]")
+                                                            .arg(chat->title)
+                                                            .arg(trimmed.toUtf8().size()));
         } else {
             // Собеседник оффлайн — ставим в отложенную очередь доставки
             deliveredNow = false;
             m_pendingDeliveries.push_back({chat->id, msgId, false, trimmed, false});
             WinDrop::Audit::AuditLogger::instance().log(
-                QStringLiteral("MESSAGE"), QStringLiteral("INFO"),
-                chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
+                QStringLiteral("MESSAGE"), QStringLiteral("INFO"), chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
                 QStringLiteral("Сообщение для %1 поставлено в очередь (ожидание выхода в сеть)").arg(chat->title));
         }
     }
@@ -1125,9 +1099,11 @@ void AppController::sendChatMessage(const QString &text) {
     recordChatMessage(m_activeChatId, msg, false);
 }
 
-void AppController::sendChatMessageWithReply(const QString &text, const QString &replySender, const QString &replySnippet) {
+void AppController::sendChatMessageWithReply(const QString &text, const QString &replySender,
+                                             const QString &replySnippet) {
     const QString cleanText = text.trimmed();
-    if (cleanText.isEmpty()) return;
+    if (cleanText.isEmpty())
+        return;
 
     const QString cleanSnippet = replySnippet.simplified().left(90);
     if (cleanSnippet.isEmpty()) {
@@ -1142,29 +1118,29 @@ void AppController::sendChatMessageWithReply(const QString &text, const QString 
 
 bool AppController::isImagePath(const QString &filePath, const QString &fileName) const {
     const QString target = !fileName.isEmpty() ? fileName : filePath;
-    if (target.isEmpty() || target.startsWith(QStringLiteral("📁"))) return false;
+    if (target.isEmpty() || target.startsWith(QStringLiteral("📁")))
+        return false;
     const QString ext = QFileInfo(target).suffix().toLower();
-    const bool extOk = (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
-                        ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
-                        ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
-    if (!extOk) return false;
-    if (filePath.isEmpty()) return false;
-    if (filePath.startsWith(QStringLiteral("content://"))) return true;
-    const QString localPath = filePath.startsWith(QStringLiteral("file://"))
-        ? QUrl(filePath).toLocalFile()
-        : filePath;
+    const bool extOk = (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") || ext == QStringLiteral("png") ||
+                        ext == QStringLiteral("webp") || ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
+    if (!extOk)
+        return false;
+    if (filePath.isEmpty())
+        return false;
+    if (filePath.startsWith(QStringLiteral("content://")))
+        return true;
+    const QString localPath = filePath.startsWith(QStringLiteral("file://")) ? QUrl(filePath).toLocalFile() : filePath;
     const QFileInfo fi(localPath);
     return fi.exists() && fi.isFile() && fi.size() > 0;
 }
 
 QUrl AppController::imagePreviewUrl(const QString &filePath) const {
-    if (filePath.isEmpty()) return {};
+    if (filePath.isEmpty())
+        return {};
     if (filePath.startsWith(QStringLiteral("content://"))) {
         return QUrl(filePath);
     }
-    const QString localPath = filePath.startsWith(QStringLiteral("file://"))
-        ? QUrl(filePath).toLocalFile()
-        : filePath;
+    const QString localPath = filePath.startsWith(QStringLiteral("file://")) ? QUrl(filePath).toLocalFile() : filePath;
     if (QFileInfo::exists(localPath)) {
         return QUrl(QStringLiteral("image://preview/") + QString::fromLatin1(localPath.toUtf8().toPercentEncoding()));
     }
@@ -1187,9 +1163,8 @@ QVariantMap AppController::albumPreviewInfo(const QString &filePath) const {
 
     auto isImgExt = [](const QString &name) {
         const QString ext = QFileInfo(name).suffix().toLower();
-        return ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") ||
-               ext == QStringLiteral("png") || ext == QStringLiteral("webp") ||
-               ext == QStringLiteral("gif") || ext == QStringLiteral("bmp");
+        return ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") || ext == QStringLiteral("png") ||
+               ext == QStringLiteral("webp") || ext == QStringLiteral("gif") || ext == QStringLiteral("bmp");
     };
 
     if (filePath.startsWith(QStringLiteral("bundle::"))) {
@@ -1233,15 +1208,17 @@ QVariantMap AppController::albumPreviewInfo(const QString &filePath) const {
 
 bool AppController::pasteImageFromClipboard() {
     const QClipboard *cb = QGuiApplication::clipboard();
-    if (!cb) return false;
+    if (!cb)
+        return false;
 
     const QImage img = cb->image();
-    if (img.isNull()) return false;
+    if (img.isNull())
+        return false;
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/clipboard");
     QDir().mkpath(dir);
-    const QString fileName = QStringLiteral("Screenshot_%1.png")
-                                 .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
+    const QString fileName =
+        QStringLiteral("Screenshot_%1.png").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
     const QString outPath = QDir(dir).filePath(fileName);
     if (!img.save(outPath, "PNG")) {
         return false;
@@ -1260,15 +1237,14 @@ void AppController::sendClipboardNow() {
     if (!text.isEmpty()) {
         sendChatMessage(text);
     } else {
-        emit notificationRequested(
-            QStringLiteral("Буфер обмена"),
-            QStringLiteral("В буфере обмена сейчас нет текста или изображения."),
-            false);
+        emit notificationRequested(QStringLiteral("Буфер обмена"),
+                                   QStringLiteral("В буфере обмена сейчас нет текста или изображения."), false);
     }
 }
 
 void AppController::copyTextToClipboard(const QString &text) {
-    if (text.isEmpty()) return;
+    if (text.isEmpty())
+        return;
     if (QClipboard *cb = QGuiApplication::clipboard()) {
         cb->setText(text);
     }
@@ -1276,12 +1252,14 @@ void AppController::copyTextToClipboard(const QString &text) {
 
 void AppController::openExternalLink(const QString &url) {
     const QString trimmed = url.trimmed();
-    if (trimmed.isEmpty()) return;
+    if (trimmed.isEmpty())
+        return;
     QDesktopServices::openUrl(QUrl::fromUserInput(trimmed));
 }
 
 void AppController::clearActiveChatHistory() {
-    if (m_activeChatId.isEmpty()) return;
+    if (m_activeChatId.isEmpty())
+        return;
     m_chatHistory.remove(m_activeChatId);
     m_messageModel->clear();
     m_chatModel->updateLastMessage(m_activeChatId, QStringLiteral("История очищена"), QString(), false);
@@ -1290,23 +1268,26 @@ void AppController::clearActiveChatHistory() {
 }
 
 void AppController::deleteMessages(const QStringList &messageIds) {
-    if (m_activeChatId.isEmpty() || messageIds.isEmpty()) return;
+    if (m_activeChatId.isEmpty() || messageIds.isEmpty())
+        return;
 
     QSet<QString> idSet;
     idSet.reserve(messageIds.size());
     for (const QString &id : messageIds) {
-        if (!id.isEmpty()) idSet.insert(id);
+        if (!id.isEmpty())
+            idSet.insert(id);
     }
-    if (idSet.isEmpty()) return;
+    if (idSet.isEmpty())
+        return;
 
     auto &history = m_chatHistory[m_activeChatId];
     const auto oldSize = history.size();
     history.erase(
-        std::remove_if(history.begin(), history.end(),
-                       [&](const MessageItem &m) { return idSet.contains(m.id); }),
+        std::remove_if(history.begin(), history.end(), [&](const MessageItem &m) { return idSet.contains(m.id); }),
         history.end());
 
-    if (history.size() == oldSize) return;
+    if (history.size() == oldSize)
+        return;
 
     m_messageModel->removeMessages(idSet);
 
@@ -1314,9 +1295,8 @@ void AppController::deleteMessages(const QStringList &messageIds) {
         m_chatModel->updateLastMessage(m_activeChatId, QStringLiteral("Нет сообщений"), QString(), false);
     } else {
         const auto &last = history.back();
-        const QString preview = (last.type == MessageType::File)
-            ? QStringLiteral("📎 %1").arg(last.content)
-            : last.content;
+        const QString preview =
+            (last.type == MessageType::File) ? QStringLiteral("📎 %1").arg(last.content) : last.content;
         m_chatModel->updateLastMessage(m_activeChatId, preview, last.time, false);
     }
 
@@ -1324,7 +1304,8 @@ void AppController::deleteMessages(const QStringList &messageIds) {
 }
 
 void AppController::copyMessagesByIds(const QStringList &messageIds) {
-    if (m_activeChatId.isEmpty() || messageIds.isEmpty()) return;
+    if (m_activeChatId.isEmpty() || messageIds.isEmpty())
+        return;
 
     QSet<QString> idSet(messageIds.begin(), messageIds.end());
     const auto &history = m_chatHistory.value(m_activeChatId);
@@ -1357,7 +1338,8 @@ QString AppController::pendingShareSummary() const {
 }
 
 void AppController::sendPendingShareToActiveChat() {
-    if (!hasPendingShare()) return;
+    if (!hasPendingShare())
+        return;
     const QStringList paths = m_pendingSharePaths;
     const QString text = m_pendingShareText;
     m_pendingSharePaths.clear();
@@ -1377,7 +1359,8 @@ void AppController::sendPendingShareToActiveChat() {
 }
 
 void AppController::discardPendingShare() {
-    if (!hasPendingShare()) return;
+    if (!hasPendingShare())
+        return;
     m_pendingSharePaths.clear();
     m_pendingShareText.clear();
     emit pendingShareChanged();
@@ -1385,26 +1368,29 @@ void AppController::discardPendingShare() {
 
 void AppController::handleNativeAndroidShare(const QStringList &filePaths, const QString &sharedText) {
     AppController *inst = g_appControllerInstance.load();
-    if (!inst) return;
-    QMetaObject::invokeMethod(inst, [inst, filePaths, sharedText]() {
-        inst->m_pendingSharePaths = filePaths;
-        inst->m_pendingShareText = sharedText;
-        emit inst->pendingShareChanged();
-    }, Qt::QueuedConnection);
+    if (!inst)
+        return;
+    QMetaObject::invokeMethod(
+        inst,
+        [inst, filePaths, sharedText]() {
+            inst->m_pendingSharePaths = filePaths;
+            inst->m_pendingShareText = sharedText;
+            emit inst->pendingShareChanged();
+        },
+        Qt::QueuedConnection);
 }
 
 void AppController::sendChatFile(const QUrl &fileUrl) {
     QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
-    if (localPath.isEmpty()) return;
+    if (localPath.isEmpty())
+        return;
 
 #ifdef Q_OS_ANDROID
     if (localPath.startsWith(QStringLiteral("content://"))) {
         QJniObject jUri = QJniObject::fromString(localPath);
-        QJniObject jCopied = QJniObject::callStaticObjectMethod(
-            "org/windrop/app/WinDropActivity",
-            "copyContentUriToOutgoing",
-            "(Ljava/lang/String;)Ljava/lang/String;",
-            jUri.object<jstring>());
+        QJniObject jCopied =
+            QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "copyContentUriToOutgoing",
+                                               "(Ljava/lang/String;)Ljava/lang/String;", jUri.object<jstring>());
         if (jCopied.isValid()) {
             const QString copiedPath = jCopied.toString();
             if (!copiedPath.isEmpty()) {
@@ -1415,14 +1401,16 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
 #endif
 
     QFileInfo fi(localPath);
-    if (!fi.exists()) return;
+    if (!fi.exists())
+        return;
     if (fi.isDir()) {
         sendChatFolder(QUrl::fromLocalFile(localPath));
         return;
     }
 
     const auto *chat = m_chatModel->findById(m_activeChatId);
-    if (!chat) return;
+    if (!chat)
+        return;
 
     const QString sizeStr = formatSize(static_cast<uint64_t>(fi.size()));
     const QString msgId = QStringLiteral("file_%1").arg(QDateTime::currentMSecsSinceEpoch());
@@ -1430,10 +1418,8 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
 
     if (chat->isBroadcast) {
         if (m_discoveredDevices.empty()) {
-            emit notificationRequested(
-                QStringLiteral("Отправка файла"),
-                QStringLiteral("В локальной сети пока нет других онлайн-устройств."),
-                false);
+            emit notificationRequested(QStringLiteral("Отправка файла"),
+                                       QStringLiteral("В локальной сети пока нет других онлайн-устройств."), false);
             return;
         }
         for (const auto &dev : m_discoveredDevices) {
@@ -1441,18 +1427,22 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
             if (dev.id.contains(':')) {
                 bool ok = false;
                 int p = dev.id.section(':', -1).toInt(&ok);
-                if (ok && p > 0) port = p;
+                if (ok && p > 0)
+                    port = p;
             }
-            enqueueFileJob({dev.ip, port, localPath, dev.alias, WinDrop::Net::TargetMode::Broadcast, m_activeChatId, msgId});
+            enqueueFileJob(
+                {dev.ip, port, localPath, dev.alias, WinDrop::Net::TargetMode::Broadcast, m_activeChatId, msgId});
         }
     } else if (chat->isGroup) {
         int queuedOnline = 0;
         int queuedOffline = 0;
         for (const QString &memberId : chat->memberIds) {
             const auto *m = m_chatModel->findById(memberId);
-            if (!m) continue;
+            if (!m)
+                continue;
             if (m->isOnline && !m->ip.isEmpty()) {
-                enqueueFileJob({m->ip, m->port, localPath, m->title, WinDrop::Net::TargetMode::Group, m_activeChatId, msgId});
+                enqueueFileJob(
+                    {m->ip, m->port, localPath, m->title, WinDrop::Net::TargetMode::Group, m_activeChatId, msgId});
                 ++queuedOnline;
             } else {
                 m_pendingDeliveries.push_back({memberId, msgId, true, localPath, true});
@@ -1460,19 +1450,21 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
             }
         }
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
-            chat->title,
+            QStringLiteral("TRANSFER"), QStringLiteral("INFO"), chat->title,
             QStringLiteral("Групповая отправка файла «%1» (%2): %3 онлайн, %4 в очереди оффлайн")
-                .arg(fi.fileName(), sizeStr).arg(queuedOnline).arg(queuedOffline));
+                .arg(fi.fileName(), sizeStr)
+                .arg(queuedOnline)
+                .arg(queuedOffline));
     } else {
         if (chat->isOnline && !chat->ip.isEmpty()) {
-            enqueueFileJob({chat->ip, chat->port, localPath, chat->title, WinDrop::Net::TargetMode::Direct, m_activeChatId, msgId});
+            enqueueFileJob({chat->ip, chat->port, localPath, chat->title, WinDrop::Net::TargetMode::Direct,
+                            m_activeChatId, msgId});
         } else {
             m_pendingDeliveries.push_back({chat->id, msgId, true, localPath, false});
             WinDrop::Audit::AuditLogger::instance().log(
-                QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
-                chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
-                QStringLiteral("Файл «%1» для %2 поставлен в очередь отложенной доставки").arg(fi.fileName(), chat->title));
+                QStringLiteral("TRANSFER"), QStringLiteral("INFO"), chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
+                QStringLiteral("Файл «%1» для %2 поставлен в очередь отложенной доставки")
+                    .arg(fi.fileName(), chat->title));
         }
     }
 
@@ -1492,7 +1484,8 @@ void AppController::sendChatFile(const QUrl &fileUrl) {
 }
 
 void AppController::sendChatFiles(const QList<QUrl> &urls) {
-    if (urls.isEmpty()) return;
+    if (urls.isEmpty())
+        return;
     if (urls.size() == 1) {
         sendChatFile(urls.first());
         return;
@@ -1500,52 +1493,52 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
 
     // При выборе 2 и более файлов автоматически объединяем их в единый каталог (пакет) с проверкой SHA-256!
     const auto *chat = m_chatModel->findById(m_activeChatId);
-    if (!chat) return;
+    if (!chat)
+        return;
 
     QStringList resolvedPaths;
     uint64_t totalSize = 0;
 
     for (const QUrl &u : urls) {
         QString localPath = u.isLocalFile() ? u.toLocalFile() : u.toString();
-        if (localPath.isEmpty()) continue;
+        if (localPath.isEmpty())
+            continue;
 
 #ifdef Q_OS_ANDROID
         if (localPath.startsWith(QStringLiteral("content://"))) {
             QJniObject jUri = QJniObject::fromString(localPath);
-            QJniObject jCopied = QJniObject::callStaticObjectMethod(
-                "org/windrop/app/WinDropActivity",
-                "copyContentUriToOutgoing",
-                "(Ljava/lang/String;)Ljava/lang/String;",
-                jUri.object<jstring>());
+            QJniObject jCopied =
+                QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "copyContentUriToOutgoing",
+                                                   "(Ljava/lang/String;)Ljava/lang/String;", jUri.object<jstring>());
             if (jCopied.isValid() && !jCopied.toString().isEmpty()) {
                 localPath = jCopied.toString();
             }
         }
 #endif
         QFileInfo fi(localPath);
-        if (!fi.exists()) continue;
+        if (!fi.exists())
+            continue;
         resolvedPaths.push_back(fi.absoluteFilePath());
         if (fi.isFile()) {
             totalSize += static_cast<uint64_t>(std::max<qint64>(0, fi.size()));
         }
     }
 
-    if (resolvedPaths.isEmpty()) return;
+    if (resolvedPaths.isEmpty())
+        return;
     if (resolvedPaths.size() == 1) {
         sendChatFile(QUrl::fromLocalFile(resolvedPaths.first()));
         return;
     }
 
-    const QString bundleName = QStringLiteral("Подборка_%1")
-                                   .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
+    const QString bundleName =
+        QStringLiteral("Подборка_%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("HH-mm-ss")));
     const QString msgId = QStringLiteral("bundle_%1").arg(QDateTime::currentMSecsSinceEpoch());
 
     if (chat->isBroadcast) {
         if (m_discoveredDevices.empty()) {
-            emit notificationRequested(
-                QStringLiteral("Отправка каталога"),
-                QStringLiteral("В локальной сети пока нет других онлайн-устройств."),
-                false);
+            emit notificationRequested(QStringLiteral("Отправка каталога"),
+                                       QStringLiteral("В локальной сети пока нет других онлайн-устройств."), false);
             return;
         }
         for (const auto &dev : m_discoveredDevices) {
@@ -1553,27 +1546,27 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
             if (dev.id.contains(':')) {
                 bool ok = false;
                 int p = dev.id.section(':', -1).toInt(&ok);
-                if (ok && p > 0) port = p;
+                if (ok && p > 0)
+                    port = p;
             }
-            enqueueFileJob({dev.ip, port, QString(), dev.alias, WinDrop::Net::TargetMode::Broadcast,
-                            m_activeChatId, msgId, true, bundleName, resolvedPaths});
+            enqueueFileJob({dev.ip, port, QString(), dev.alias, WinDrop::Net::TargetMode::Broadcast, m_activeChatId,
+                            msgId, true, bundleName, resolvedPaths});
         }
     } else if (chat->isGroup) {
         int queuedOnline = 0;
         for (const QString &memberId : chat->memberIds) {
             const auto *m = m_chatModel->findById(memberId);
-            if (!m) continue;
+            if (!m)
+                continue;
             if (m->isOnline && !m->ip.isEmpty()) {
-                enqueueFileJob({m->ip, m->port, QString(), m->title, WinDrop::Net::TargetMode::Group,
-                                m_activeChatId, msgId, true, bundleName, resolvedPaths});
+                enqueueFileJob({m->ip, m->port, QString(), m->title, WinDrop::Net::TargetMode::Group, m_activeChatId,
+                                msgId, true, bundleName, resolvedPaths});
                 ++queuedOnline;
             }
         }
         if (queuedOnline == 0) {
-            emit notificationRequested(
-                QStringLiteral("Отправка подборки"),
-                QStringLiteral("В группе сейчас нет участников в сети."),
-                false);
+            emit notificationRequested(QStringLiteral("Отправка подборки"),
+                                       QStringLiteral("В группе сейчас нет участников в сети."), false);
             return;
         }
     } else {
@@ -1595,9 +1588,8 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
     msg.isOutgoing = true;
     msg.type = MessageType::File;
     msg.content = QStringLiteral("📁 %1 (%2 файлов)").arg(bundleName).arg(resolvedPaths.size());
-    msg.extraInfo = totalSize > 0
-        ? QStringLiteral("%1 • каталог SHA-256").arg(formatSize(totalSize))
-        : QStringLiteral("Каталог • SHA-256");
+    msg.extraInfo = totalSize > 0 ? QStringLiteral("%1 • каталог SHA-256").arg(formatSize(totalSize))
+                                  : QStringLiteral("Каталог • SHA-256");
     msg.filePath = QStringLiteral("bundle::") + resolvedPaths.join(QLatin1Char('\n'));
     msg.time = QTime::currentTime().toString(QStringLiteral("HH:mm"));
     msg.isDelivered = false;
@@ -1607,16 +1599,15 @@ void AppController::sendChatFiles(const QList<QUrl> &urls) {
 
 void AppController::sendChatFolder(const QUrl &folderUrl) {
     QString localPath = folderUrl.isLocalFile() ? folderUrl.toLocalFile() : folderUrl.toString();
-    if (localPath.isEmpty()) return;
+    if (localPath.isEmpty())
+        return;
 
 #ifdef Q_OS_ANDROID
     if (localPath.startsWith(QStringLiteral("content://"))) {
         QJniObject jUri = QJniObject::fromString(localPath);
-        QJniObject jCopied = QJniObject::callStaticObjectMethod(
-            "org/windrop/app/WinDropActivity",
-            "copyContentTreeToOutgoing",
-            "(Ljava/lang/String;)Ljava/lang/String;",
-            jUri.object<jstring>());
+        QJniObject jCopied =
+            QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "copyContentTreeToOutgoing",
+                                               "(Ljava/lang/String;)Ljava/lang/String;", jUri.object<jstring>());
         if (jCopied.isValid()) {
             const QString copiedDir = jCopied.toString();
             if (!copiedDir.isEmpty()) {
@@ -1627,28 +1618,26 @@ void AppController::sendChatFolder(const QUrl &folderUrl) {
 #endif
 
     const auto *chat = m_chatModel->findById(m_activeChatId);
-    if (!chat) return;
+    if (!chat)
+        return;
 
     QFileInfo fi(localPath);
     if (!fi.exists() || !fi.isDir()) {
-        emit notificationRequested(
-            QStringLiteral("Отправка каталога"),
-            QStringLiteral("Выбранный каталог недоступен для чтения."),
-            true);
+        emit notificationRequested(QStringLiteral("Отправка каталога"),
+                                   QStringLiteral("Выбранный каталог недоступен для чтения."), true);
         return;
     }
 
     QString folderName = QDir(fi.absoluteFilePath()).dirName();
-    if (folderName.isEmpty()) folderName = QStringLiteral("Каталог");
+    if (folderName.isEmpty())
+        folderName = QStringLiteral("Каталог");
 
     const QString msgId = QStringLiteral("dir_%1").arg(QDateTime::currentMSecsSinceEpoch());
 
     if (chat->isBroadcast) {
         if (m_discoveredDevices.empty()) {
-            emit notificationRequested(
-                QStringLiteral("Отправка каталога"),
-                QStringLiteral("В локальной сети пока нет других онлайн-устройств."),
-                false);
+            emit notificationRequested(QStringLiteral("Отправка каталога"),
+                                       QStringLiteral("В локальной сети пока нет других онлайн-устройств."), false);
             return;
         }
         for (const auto &dev : m_discoveredDevices) {
@@ -1656,18 +1645,22 @@ void AppController::sendChatFolder(const QUrl &folderUrl) {
             if (dev.id.contains(':')) {
                 bool ok = false;
                 int p = dev.id.section(':', -1).toInt(&ok);
-                if (ok && p > 0) port = p;
+                if (ok && p > 0)
+                    port = p;
             }
-            enqueueFileJob({dev.ip, port, fi.absoluteFilePath(), dev.alias, WinDrop::Net::TargetMode::Broadcast, m_activeChatId, msgId, true});
+            enqueueFileJob({dev.ip, port, fi.absoluteFilePath(), dev.alias, WinDrop::Net::TargetMode::Broadcast,
+                            m_activeChatId, msgId, true});
         }
     } else if (chat->isGroup) {
         int queuedOnline = 0;
         int queuedOffline = 0;
         for (const QString &memberId : chat->memberIds) {
             const auto *m = m_chatModel->findById(memberId);
-            if (!m) continue;
+            if (!m)
+                continue;
             if (m->isOnline && !m->ip.isEmpty()) {
-                enqueueFileJob({m->ip, m->port, fi.absoluteFilePath(), m->title, WinDrop::Net::TargetMode::Group, m_activeChatId, msgId, true});
+                enqueueFileJob({m->ip, m->port, fi.absoluteFilePath(), m->title, WinDrop::Net::TargetMode::Group,
+                                m_activeChatId, msgId, true});
                 ++queuedOnline;
             } else {
                 m_pendingDeliveries.push_back({memberId, msgId, true, fi.absoluteFilePath(), true});
@@ -1675,19 +1668,21 @@ void AppController::sendChatFolder(const QUrl &folderUrl) {
             }
         }
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
-            chat->title,
+            QStringLiteral("TRANSFER"), QStringLiteral("INFO"), chat->title,
             QStringLiteral("Групповая отправка каталога «%1»: %2 онлайн, %3 в очереди оффлайн")
-                .arg(folderName).arg(queuedOnline).arg(queuedOffline));
+                .arg(folderName)
+                .arg(queuedOnline)
+                .arg(queuedOffline));
     } else {
         if (chat->isOnline && !chat->ip.isEmpty()) {
-            enqueueFileJob({chat->ip, chat->port, fi.absoluteFilePath(), chat->title, WinDrop::Net::TargetMode::Direct, m_activeChatId, msgId, true});
+            enqueueFileJob({chat->ip, chat->port, fi.absoluteFilePath(), chat->title, WinDrop::Net::TargetMode::Direct,
+                            m_activeChatId, msgId, true});
         } else {
             m_pendingDeliveries.push_back({chat->id, msgId, true, fi.absoluteFilePath(), false});
             WinDrop::Audit::AuditLogger::instance().log(
-                QStringLiteral("TRANSFER"), QStringLiteral("INFO"),
-                chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
-                QStringLiteral("Каталог «%1» для %2 поставлен в очередь отложенной доставки").arg(folderName, chat->title));
+                QStringLiteral("TRANSFER"), QStringLiteral("INFO"), chat->ip.isEmpty() ? chat->peerDeviceId : chat->ip,
+                QStringLiteral("Каталог «%1» для %2 поставлен в очередь отложенной доставки")
+                    .arg(folderName, chat->title));
         }
     }
 
@@ -1710,8 +1705,7 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
     if (filePath.isEmpty()) {
         emit notificationRequested(
             QStringLiteral("Открытие файла"),
-            QStringLiteral("Путь к файлу недоступен (возможно, он был получен в предыдущей версии)."),
-            false);
+            QStringLiteral("Путь к файлу недоступен (возможно, он был получен в предыдущей версии)."), false);
         return;
     }
 
@@ -1742,13 +1736,11 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
 #ifdef Q_OS_ANDROID
     QJniObject jUri = QJniObject::fromString(filePath);
     QJniObject jName = QJniObject::fromString(fileName);
-    const jboolean ok = QJniObject::callStaticMethod<jboolean>(
-        "org/windrop/app/WinDropActivity",
-        "openContentUri",
-        "(Ljava/lang/String;Ljava/lang/String;)Z",
-        jUri.object<jstring>(),
-        jName.object<jstring>());
-    if (ok) return;
+    const jboolean ok = QJniObject::callStaticMethod<jboolean>("org/windrop/app/WinDropActivity", "openContentUri",
+                                                               "(Ljava/lang/String;Ljava/lang/String;)Z",
+                                                               jUri.object<jstring>(), jName.object<jstring>());
+    if (ok)
+        return;
 #endif
 
     if (fi.exists()) {
@@ -1756,21 +1748,21 @@ void AppController::openChatFile(const QString &filePath, const QString &fileNam
     } else if (filePath.startsWith(QStringLiteral("content://")) || filePath.startsWith(QStringLiteral("file://"))) {
         QDesktopServices::openUrl(QUrl(filePath));
     } else {
-        emit notificationRequested(
-            QStringLiteral("Файл не найден"),
-            QStringLiteral("Не удалось открыть «%1» — возможно, файл был перемещён или удалён.").arg(fileName.isEmpty() ? filePath : fileName),
-            true);
+        emit notificationRequested(QStringLiteral("Файл не найден"),
+                                   QStringLiteral("Не удалось открыть «%1» — возможно, файл был перемещён или удалён.")
+                                       .arg(fileName.isEmpty() ? filePath : fileName),
+                                   true);
     }
 }
 
 QVariantList AppController::listFolderEntries(const QString &dirPath) const {
     QVariantList out;
     QDir dir(dirPath);
-    if (!dir.exists()) return out;
+    if (!dir.exists())
+        return out;
 
-    const QFileInfoList entries = dir.entryInfoList(
-        QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
-        QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+    const QFileInfoList entries = dir.entryInfoList(QDir::Dirs | QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
+                                                    QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
 
     for (const QFileInfo &e : entries) {
         QVariantMap item;
@@ -1778,8 +1770,8 @@ QVariantList AppController::listFolderEntries(const QString &dirPath) const {
         item.insert(QStringLiteral("path"), e.absoluteFilePath());
         item.insert(QStringLiteral("isDir"), e.isDir());
         if (e.isDir()) {
-            const int subCount = QDir(e.absoluteFilePath()).entryList(
-                QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size();
+            const int subCount =
+                QDir(e.absoluteFilePath()).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).size();
             item.insert(QStringLiteral("sizeText"), QStringLiteral("Папка • %1 эл.").arg(subCount));
         } else {
             item.insert(QStringLiteral("sizeText"), formatSize(static_cast<uint64_t>(std::max<qint64>(0, e.size()))));
@@ -1792,32 +1784,32 @@ QVariantList AppController::listFolderEntries(const QString &dirPath) const {
 QString AppController::parentFolderPath(const QString &currentPath, const QString &rootPath) const {
     const QString cleanCurr = QDir::cleanPath(currentPath);
     const QString cleanRoot = QDir::cleanPath(rootPath);
-    if (cleanCurr == cleanRoot || cleanCurr.isEmpty()) return cleanRoot;
+    if (cleanCurr == cleanRoot || cleanCurr.isEmpty())
+        return cleanRoot;
     QDir d(cleanCurr);
-    if (!d.cdUp()) return cleanRoot;
+    if (!d.cdUp())
+        return cleanRoot;
     const QString up = QDir::cleanPath(d.absolutePath());
-    if (!up.startsWith(cleanRoot)) return cleanRoot;
+    if (!up.startsWith(cleanRoot))
+        return cleanRoot;
     return up;
 }
 
 void AppController::exportLocalFileToDownloads(const QString &localPath) {
     QFileInfo fi(localPath);
-    if (!fi.exists() || !fi.isFile()) return;
+    if (!fi.exists() || !fi.isFile())
+        return;
 #ifdef Q_OS_ANDROID
     QJniObject jSrc = QJniObject::fromString(fi.absoluteFilePath());
     QJniObject jName = QJniObject::fromString(fi.fileName());
-    QJniObject jUri = QJniObject::callStaticObjectMethod(
-        "org/windrop/app/WinDropActivity",
-        "saveToPublicDownloads",
-        "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-        jSrc.object<jstring>(),
-        jName.object<jstring>());
+    QJniObject jUri = QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "saveToPublicDownloads",
+                                                         "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                                                         jSrc.object<jstring>(), jName.object<jstring>());
     const bool ok = jUri.isValid() && !jUri.toString().isEmpty();
-    emit notificationRequested(
-        ok ? QStringLiteral("Сохранено в Загрузки") : QStringLiteral("Ошибка сохранения"),
-        ok ? QStringLiteral("Файл «%1» скопирован в «Загрузки/WinDrop».").arg(fi.fileName())
-           : QStringLiteral("Не удалось скопировать «%1» в папку Загрузки.").arg(fi.fileName()),
-        !ok);
+    emit notificationRequested(ok ? QStringLiteral("Сохранено в Загрузки") : QStringLiteral("Ошибка сохранения"),
+                               ok ? QStringLiteral("Файл «%1» скопирован в «Загрузки/WinDrop».").arg(fi.fileName())
+                                  : QStringLiteral("Не удалось скопировать «%1» в папку Загрузки.").arg(fi.fileName()),
+                               !ok);
 #else
     QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absolutePath()));
 #endif
@@ -1827,8 +1819,7 @@ void AppController::promoteActiveChatToFriend() {
     if (m_chatModel->promoteToFriend(m_activeChatId)) {
         persistFriendsToVault();
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("AUTH"), QStringLiteral("SUCCESS"),
-            activeChatDeviceId(),
+            QStringLiteral("AUTH"), QStringLiteral("SUCCESS"), activeChatDeviceId(),
             QStringLiteral("Контакт «%1» добавлен в список друзей").arg(activeChatTitle()));
         emit activeChatChanged();
     }
@@ -1840,7 +1831,8 @@ bool AppController::createGroupChat(const QString &name, const QStringList &memb
         return false;
     }
     if (memberChatIds.isEmpty()) {
-        emit notificationRequested(QStringLiteral("Создание группы"), QStringLiteral("Выберите хотя бы одного участника."), true);
+        emit notificationRequested(QStringLiteral("Создание группы"),
+                                   QStringLiteral("Выберите хотя бы одного участника."), true);
         return false;
     }
 
@@ -1849,8 +1841,7 @@ bool AppController::createGroupChat(const QString &name, const QStringList &memb
         persistFriendsToVault();
         selectChat(grpId);
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"),
-            name.trimmed(),
+            QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"), name.trimmed(),
             QStringLiteral("Создана группа «%1» (%2 участников)").arg(name.trimmed()).arg(memberChatIds.size()));
         return true;
     }
@@ -1877,56 +1868,35 @@ void AppController::processNextFileJob() {
     const bool isBundleJob = !m_currentFileJob.bundlePaths.isEmpty();
     QFileInfo fi(m_currentFileJob.filePath);
     const bool isDirJob = isBundleJob || m_currentFileJob.isFolder || fi.isDir();
-    const QString labelName = isBundleJob
-        ? QStringLiteral("📁 %1 (%2 файлов)").arg(m_currentFileJob.bundleName).arg(m_currentFileJob.bundlePaths.size())
-        : (isDirJob
-               ? (QStringLiteral("📁 ") + QDir(fi.absoluteFilePath()).dirName())
-               : fi.fileName());
-    const QString sizeStr = isDirJob
-        ? QStringLiteral("Каталог • SHA-256")
-        : formatSize(static_cast<uint64_t>(fi.size()));
-    const QString queueSuffix = m_fileQueue.empty()
-        ? QString()
-        : QStringLiteral(" (+%1 в очереди)").arg(m_fileQueue.size());
+    const QString labelName =
+        isBundleJob ? QStringLiteral("📁 %1 (%2 файлов)")
+                          .arg(m_currentFileJob.bundleName)
+                          .arg(m_currentFileJob.bundlePaths.size())
+                    : (isDirJob ? (QStringLiteral("📁 ") + QDir(fi.absoluteFilePath()).dirName()) : fi.fileName());
+    const QString sizeStr =
+        isDirJob ? QStringLiteral("Каталог • SHA-256") : formatSize(static_cast<uint64_t>(fi.size()));
+    const QString queueSuffix =
+        m_fileQueue.empty() ? QString() : QStringLiteral(" (+%1 в очереди)").arg(m_fileQueue.size());
 
-    startTransferUi(
-        QStringLiteral("Отправка → %1%2").arg(m_currentFileJob.recipientName, queueSuffix),
-        labelName,
-        sizeStr);
+    startTransferUi(QStringLiteral("Отправка → %1%2").arg(m_currentFileJob.recipientName, queueSuffix), labelName,
+                    sizeStr);
 
     if (isBundleJob) {
-        m_client->sendFilesBundleAsync(
-            m_currentFileJob.targetIp,
-            m_currentFileJob.port,
-            m_currentFileJob.bundleName,
-            m_currentFileJob.bundlePaths,
-            m_deviceAlias,
-            m_currentFileJob.recipientName,
-            m_currentFileJob.mode,
-            myDeviceId());
+        m_client->sendFilesBundleAsync(m_currentFileJob.targetIp, m_currentFileJob.port, m_currentFileJob.bundleName,
+                                       m_currentFileJob.bundlePaths, m_deviceAlias, m_currentFileJob.recipientName,
+                                       m_currentFileJob.mode, myDeviceId());
     } else if (isDirJob) {
-        m_client->sendFolderAsync(
-            m_currentFileJob.targetIp,
-            m_currentFileJob.port,
-            m_currentFileJob.filePath,
-            m_deviceAlias,
-            m_currentFileJob.recipientName,
-            m_currentFileJob.mode,
-            myDeviceId());
+        m_client->sendFolderAsync(m_currentFileJob.targetIp, m_currentFileJob.port, m_currentFileJob.filePath,
+                                  m_deviceAlias, m_currentFileJob.recipientName, m_currentFileJob.mode, myDeviceId());
     } else {
-        m_client->sendFileAsync(
-            m_currentFileJob.targetIp,
-            m_currentFileJob.port,
-            m_currentFileJob.filePath,
-            m_deviceAlias,
-            m_currentFileJob.recipientName,
-            m_currentFileJob.mode,
-            myDeviceId());
+        m_client->sendFileAsync(m_currentFileJob.targetIp, m_currentFileJob.port, m_currentFileJob.filePath,
+                                m_deviceAlias, m_currentFileJob.recipientName, m_currentFileJob.mode, myDeviceId());
     }
 }
 
 void AppController::flushPendingDeliveries() {
-    if (m_pendingDeliveries.empty()) return;
+    if (m_pendingDeliveries.empty())
+        return;
 
     std::vector<WinDrop::Security::PendingDelivery> remaining;
     bool flushedAny = false;
@@ -1934,22 +1904,20 @@ void AppController::flushPendingDeliveries() {
     for (const auto &pd : m_pendingDeliveries) {
         const auto *peer = m_chatModel->findById(pd.targetChatId);
         if (peer && peer->isOnline && !peer->ip.isEmpty()) {
-            const auto mode = pd.isGroupContext
-                ? WinDrop::Net::TargetMode::Group
-                : WinDrop::Net::TargetMode::Direct;
+            const auto mode = pd.isGroupContext ? WinDrop::Net::TargetMode::Group : WinDrop::Net::TargetMode::Direct;
 
             if (pd.isFile) {
                 const bool isDirPending = QFileInfo(pd.textOrFilePath).isDir();
-                enqueueFileJob({peer->ip, peer->port, pd.textOrFilePath, peer->title, mode, pd.targetChatId, pd.messageId, isDirPending});
+                enqueueFileJob({peer->ip, peer->port, pd.textOrFilePath, peer->title, mode, pd.targetChatId,
+                                pd.messageId, isDirPending});
             } else {
-                m_client->sendMessageAsync(peer->ip, peer->port, m_deviceAlias, peer->title, pd.textOrFilePath, mode, myDeviceId());
+                m_client->sendMessageAsync(peer->ip, peer->port, m_deviceAlias, peer->title, pd.textOrFilePath, mode,
+                                           myDeviceId());
                 markMessageDeliveredInHistory(pd.targetChatId, pd.messageId);
             }
 
             WinDrop::Audit::AuditLogger::instance().log(
-                pd.isFile ? QStringLiteral("TRANSFER") : QStringLiteral("MESSAGE"),
-                QStringLiteral("SUCCESS"),
-                peer->ip,
+                pd.isFile ? QStringLiteral("TRANSFER") : QStringLiteral("MESSAGE"), QStringLiteral("SUCCESS"), peer->ip,
                 QStringLiteral("Отложенная доставка для %1 выполнена при выходе в сеть").arg(peer->title));
             flushedAny = true;
         } else {
@@ -1981,13 +1949,15 @@ void AppController::markMessageDeliveredInHistory(const QString &chatId, const Q
 
 void AppController::addFriend(const QString &name, const QString &ipInput) {
     QString cleanIp = ipInput.trimmed();
-    if (cleanIp.isEmpty()) return;
+    if (cleanIp.isEmpty())
+        return;
 
     int port = 8000;
     if (cleanIp.contains(':')) {
         bool ok = false;
         int parsedPort = cleanIp.section(':', -1).toInt(&ok);
-        if (ok && parsedPort > 0) port = parsedPort;
+        if (ok && parsedPort > 0)
+            port = parsedPort;
         cleanIp = cleanIp.section(':', 0, 0);
     }
 
@@ -2007,29 +1977,22 @@ bool AppController::addFriendByInviteCode(const QString &inviteCode) {
     }
 
     if (payload.deviceId == myDeviceId()) {
-        emit notificationRequested(
-            QStringLiteral("WinDrop"),
-            QStringLiteral("Это ваш собственный код-приглашение."),
-            false);
+        emit notificationRequested(QStringLiteral("WinDrop"), QStringLiteral("Это ваш собственный код-приглашение."),
+                                   false);
         return false;
     }
 
-    const QString chatId = m_chatModel->upsertFriend(
-        payload.name,
-        payload.ip,
-        payload.port,
-        payload.deviceId,
-        payload.publicKey,
-        true);
+    const QString chatId =
+        m_chatModel->upsertFriend(payload.name, payload.ip, payload.port, payload.deviceId, payload.publicKey, true);
 
     if (!chatId.isEmpty()) {
         persistFriendsToVault();
         selectChat(chatId);
-        emit notificationRequested(
-            QStringLiteral("Друг добавлен и подтверждён"),
-            QStringLiteral("Контакт «%1» (%2) сохранён в зашифрованном хранилище. При смене IP WinDrop узнает его автоматически по криптоключу.")
-                .arg(payload.name, payload.deviceId),
-            false);
+        emit notificationRequested(QStringLiteral("Друг добавлен и подтверждён"),
+                                   QStringLiteral("Контакт «%1» (%2) сохранён в зашифрованном хранилище. При смене IP "
+                                                  "WinDrop узнает его автоматически по криптоключу.")
+                                       .arg(payload.name, payload.deviceId),
+                                   false);
         return true;
     }
     return false;
@@ -2037,22 +2000,18 @@ bool AppController::addFriendByInviteCode(const QString &inviteCode) {
 
 void AppController::addFriendFromDevice(const QString &deviceId) {
     const DeviceItem *dev = m_deviceModel->findById(deviceId);
-    if (!dev) return;
+    if (!dev)
+        return;
 
     int port = 8000;
     if (dev->id.contains(':')) {
         bool ok = false;
         int p = dev->id.section(':', -1).toInt(&ok);
-        if (ok && p > 0) port = p;
+        if (ok && p > 0)
+            port = p;
     }
 
-    const QString chatId = m_chatModel->upsertFriend(
-        dev->alias,
-        dev->ip,
-        port,
-        dev->deviceId,
-        dev->publicKey,
-        false);
+    const QString chatId = m_chatModel->upsertFriend(dev->alias, dev->ip, port, dev->deviceId, dev->publicKey, false);
     if (!chatId.isEmpty()) {
         persistFriendsToVault();
         selectChat(chatId);
@@ -2063,8 +2022,7 @@ void AppController::verifyActiveChatFriend() {
     if (m_chatModel->setFriendVerified(m_activeChatId, true)) {
         persistFriendsToVault();
         WinDrop::Audit::AuditLogger::instance().log(
-            QStringLiteral("AUTH"), QStringLiteral("SUCCESS"),
-            activeChatDeviceId(),
+            QStringLiteral("AUTH"), QStringLiteral("SUCCESS"), activeChatDeviceId(),
             QStringLiteral("Ключ друга «%1» подтверждён по 6-значному коду TOFU").arg(activeChatTitle()));
         emit activeChatChanged();
     }
@@ -2084,9 +2042,7 @@ bool AppController::triggerAndroidBack() {
         return true;
     }
     m_lastBackMs.store(now);
-    QMetaObject::invokeMethod(this, [this]() {
-        emit androidBackPressed();
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this]() { emit androidBackPressed(); }, Qt::QueuedConnection);
     return true;
 }
 
@@ -2097,14 +2053,18 @@ bool AppController::handleNativeAndroidBack() {
 
 void AppController::setNativeKeyboardHeight(int heightDp) {
     AppController *inst = g_appControllerInstance.load();
-    if (!inst) return;
+    if (!inst)
+        return;
     const int clamped = std::max(0, heightDp);
-    QMetaObject::invokeMethod(inst, [inst, clamped]() {
-        if (inst->m_androidKeyboardHeight != clamped) {
-            inst->m_androidKeyboardHeight = clamped;
-            emit inst->androidKeyboardHeightChanged();
-        }
-    }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+        inst,
+        [inst, clamped]() {
+            if (inst->m_androidKeyboardHeight != clamped) {
+                inst->m_androidKeyboardHeight = clamped;
+                emit inst->androidKeyboardHeightChanged();
+            }
+        },
+        Qt::QueuedConnection);
 }
 
 QString AppController::auditLogPath() const {
@@ -2122,18 +2082,14 @@ void AppController::verifyAuditIntegrity() {
     QString msg;
     const bool ok = WinDrop::Audit::AuditLogger::instance().verifyHashChain(count, msg);
     emit notificationRequested(
-        ok ? QStringLiteral("Целостность журнала аудита") : QStringLiteral("Нарушение целостности!"),
-        msg,
-        !ok);
+        ok ? QStringLiteral("Целостность журнала аудита") : QStringLiteral("Нарушение целостности!"), msg, !ok);
 }
 
 void AppController::openAuditLogFile() {
     const QString path = WinDrop::Audit::AuditLogger::instance().logFilePath();
     if (!QFileInfo::exists(path)) {
-        emit notificationRequested(
-            QStringLiteral("Журнал аудита"),
-            QStringLiteral("Файл журнала ещё не создан (пока нет записанных событий)."),
-            false);
+        emit notificationRequested(QStringLiteral("Журнал аудита"),
+                                   QStringLiteral("Файл журнала ещё не создан (пока нет записанных событий)."), false);
         return;
     }
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -2141,10 +2097,8 @@ void AppController::openAuditLogFile() {
 
 void AppController::clearAuditLog() {
     WinDrop::Audit::AuditLogger::instance().clear();
-    WinDrop::Audit::AuditLogger::instance().log(
-        QStringLiteral("SERVER"), QStringLiteral("INFO"),
-        myDeviceId(),
-        QStringLiteral("Журнал аудита очищен пользователем"));
+    WinDrop::Audit::AuditLogger::instance().log(QStringLiteral("SERVER"), QStringLiteral("INFO"), myDeviceId(),
+                                                QStringLiteral("Журнал аудита очищен пользователем"));
 }
 
 void AppController::removeFriend(const QString &chatId) {
@@ -2159,9 +2113,7 @@ void AppController::removeFriend(const QString &chatId) {
 
 void AppController::recordChatMessage(const QString &chatId, const MessageItem &msg, bool incrementUnread) {
     m_chatHistory[chatId].push_back(msg);
-    const QString preview = (msg.type == MessageType::File)
-        ? (QStringLiteral("Файл: ") + msg.content)
-        : msg.content;
+    const QString preview = (msg.type == MessageType::File) ? (QStringLiteral("Файл: ") + msg.content) : msg.content;
     m_chatModel->updateLastMessage(chatId, preview, msg.time, incrementUnread);
 
     if (m_activeChatId == chatId) {
@@ -2184,7 +2136,8 @@ QString AppController::formatSize(uint64_t bytes) {
     return QString::number(dBytes / 1024.0, 'f', 1) + QStringLiteral(" КБ");
 }
 
-void AppController::startTransferSession(const QString &key, const QString &title, const QString &fileName, const QString &sizeStr, uint64_t totalBytes) {
+void AppController::startTransferSession(const QString &key, const QString &title, const QString &fileName,
+                                         const QString &sizeStr, uint64_t totalBytes) {
     ActiveTransferSession sess;
     sess.key = key;
     sess.title = title;
@@ -2200,8 +2153,10 @@ void AppController::startTransferSession(const QString &key, const QString &titl
     refreshAggregateTransferUi();
 }
 
-void AppController::updateTransferSession(const QString &key, uint64_t transferred, uint64_t total, const QString &updatedFileName) {
-    if (total == 0) return;
+void AppController::updateTransferSession(const QString &key, uint64_t transferred, uint64_t total,
+                                          const QString &updatedFileName) {
+    if (total == 0)
+        return;
     auto it = m_activeTransfers.find(key);
     if (it == m_activeTransfers.end()) {
         ActiveTransferSession sess;
@@ -2226,11 +2181,9 @@ void AppController::updateTransferSession(const QString &key, uint64_t transferr
     const qint64 elapsedMs = s.timer.isValid() ? s.timer.elapsed() : 0;
     const qint64 dtMs = elapsedMs - s.lastSpeedMs;
     if (dtMs >= 150 && s.transferred >= s.lastSpeedBytes) {
-        const double instMBs = (static_cast<double>(s.transferred - s.lastSpeedBytes) / (1024.0 * 1024.0))
-                               / (static_cast<double>(dtMs) / 1000.0);
-        s.smoothedSpeedMBs = (s.smoothedSpeedMBs <= 0.01)
-            ? instMBs
-            : (s.smoothedSpeedMBs * 0.65 + instMBs * 0.35);
+        const double instMBs = (static_cast<double>(s.transferred - s.lastSpeedBytes) / (1024.0 * 1024.0)) /
+                               (static_cast<double>(dtMs) / 1000.0);
+        s.smoothedSpeedMBs = (s.smoothedSpeedMBs <= 0.01) ? instMBs : (s.smoothedSpeedMBs * 0.65 + instMBs * 0.35);
         s.lastSpeedBytes = s.transferred;
         s.lastSpeedMs = elapsedMs;
     }
@@ -2263,8 +2216,8 @@ void AppController::finishTransferSession(const QString &key, const QString &sta
     m_transferProgress = success ? 100 : m_transferProgress;
     QString finalStats = statusText;
     if (success && doneMs > 0 && doneBytes >= 256 * 1024) {
-        const double avgMBs = (static_cast<double>(doneBytes) / (1024.0 * 1024.0))
-                              / (static_cast<double>(doneMs) / 1000.0);
+        const double avgMBs =
+            (static_cast<double>(doneBytes) / (1024.0 * 1024.0)) / (static_cast<double>(doneMs) / 1000.0);
         if (avgMBs >= 0.1) {
             finalStats += QStringLiteral(" • %1 МБ/с").arg(avgMBs, 0, 'f', 1);
         }
@@ -2276,14 +2229,13 @@ void AppController::finishTransferSession(const QString &key, const QString &sta
 
 void AppController::refreshAggregateTransferUi(const QString &) {
     const int count = m_activeTransfers.size();
-    if (count == 0) return;
+    if (count == 0)
+        return;
 
     if (count == 1) {
         const auto &s = m_activeTransfers.cbegin().value();
         m_transferTitle = s.title;
-        m_transferFileInfo = s.sizeStr.isEmpty()
-            ? s.fileName
-            : QStringLiteral("%1 (%2)").arg(s.fileName, s.sizeStr);
+        m_transferFileInfo = s.sizeStr.isEmpty() ? s.fileName : QStringLiteral("%1 (%2)").arg(s.fileName, s.sizeStr);
 
         if (s.total > 0) {
             m_transferProgress = static_cast<int>((s.transferred * 100) / s.total);
@@ -2318,13 +2270,14 @@ void AppController::refreshAggregateTransferUi(const QString &) {
             sumTransferred += s.transferred;
             sumTotal += s.total;
             sumSpeedMBs += s.smoothedSpeedMBs;
-            if (!s.fileName.isEmpty()) names.push_back(s.fileName);
-            if (s.key.startsWith(QStringLiteral("in_"))) ++incomingCount;
+            if (!s.fileName.isEmpty())
+                names.push_back(s.fileName);
+            if (s.key.startsWith(QStringLiteral("in_")))
+                ++incomingCount;
         }
 
-        m_transferTitle = (incomingCount == count)
-            ? QStringLiteral("Параллельный приём (%1 файлов)").arg(count)
-            : QStringLiteral("Активные передачи (%1)").arg(count);
+        m_transferTitle = (incomingCount == count) ? QStringLiteral("Параллельный приём (%1 файлов)").arg(count)
+                                                   : QStringLiteral("Активные передачи (%1)").arg(count);
         m_transferFileInfo = names.join(QStringLiteral(" • "));
 
         if (sumTotal > 0) {
