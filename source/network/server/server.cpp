@@ -1,6 +1,7 @@
 #include "server.h"
 #include "audit.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -8,9 +9,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
+#include <QMetaObject>
 #include <QNetworkInterface>
 #include <QStandardPaths>
 #include <QTcpSocket>
+#include <QThread>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -18,6 +21,7 @@
 #include <vector>
 
 #ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
 #include <QJniObject>
 #endif
 
@@ -49,6 +53,100 @@ class Server::InternalTcpServer : public QTcpServer {
 };
 
 namespace {
+
+#ifdef Q_OS_ANDROID
+bool isPublicExternalPath(const QString &p) {
+    return p.startsWith(QStringLiteral("/storage/")) || p.startsWith(QStringLiteral("/sdcard/"));
+}
+
+QString runAndroidExportOnQtThread(QObject *targetObj, const std::function<QString()> &fn) {
+    if (!targetObj || QCoreApplication::closingDown()) {
+        return QStringLiteral("ERR|Qt application is closing");
+    }
+    if (QThread::currentThread() == targetObj->thread()) {
+        return fn();
+    }
+    QString result;
+    const bool invoked = QMetaObject::invokeMethod(
+        targetObj, [&result, &fn]() { result = fn(); }, Qt::BlockingQueuedConnection);
+    if (!invoked) {
+        return QStringLiteral("ERR|invokeMethod(BlockingQueuedConnection) failed");
+    }
+    return result;
+}
+
+QString resolveAndroidPublicWinDropDir(QObject *targetObj) {
+    return runAndroidExportOnQtThread(targetObj, []() -> QString {
+        QJniEnvironment jniEnv;
+        const jboolean granted = QJniObject::callStaticMethod<jboolean>(
+            "org/windrop/app/WinDropActivity", "hasAllFilesAccess", "()Z");
+        if (jniEnv.checkAndClearExceptions() || !granted) {
+            return QString();
+        }
+        QJniObject jDir = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity", "getPublicWinDropDir", "()Ljava/lang/String;");
+        if (jniEnv.checkAndClearExceptions() || !jDir.isValid()) {
+            return QString();
+        }
+        return jDir.toString();
+    });
+}
+
+void scanAndroidMediaPath(QObject *targetObj, const QString &path, bool isDir) {
+    (void)runAndroidExportOnQtThread(targetObj, [&path, isDir]() -> QString {
+        QJniEnvironment jniEnv;
+        QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+        QJniObject jPath = QJniObject::fromString(path);
+        QJniObject::callStaticMethod<void>(
+            "org/windrop/app/WinDropActivity",
+            isDir ? "scanMediaFolder" : "scanMediaFile",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            ctx.object<jobject>(), jPath.object<jstring>());
+        jniEnv.checkAndClearExceptions();
+        return QString();
+    });
+}
+
+QString exportFileToAndroidPublicStorage(QObject *targetObj, const QString &srcPath, const QString &fileName) {
+    return runAndroidExportOnQtThread(targetObj, [&srcPath, &fileName]() -> QString {
+        QJniEnvironment jniEnv;
+        QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+        QJniObject jSrc = QJniObject::fromString(srcPath);
+        QJniObject jName = QJniObject::fromString(fileName);
+        QJniObject jRes = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity", "saveFileToPublicStorage",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            ctx.object<jobject>(), jSrc.object<jstring>(), jName.object<jstring>());
+        if (jniEnv.checkAndClearExceptions()) {
+            return QStringLiteral("ERR|JNI exception in saveFileToPublicStorage");
+        }
+        if (!jRes.isValid()) {
+            return QStringLiteral("ERR|Invalid QJniObject from saveFileToPublicStorage");
+        }
+        return jRes.toString();
+    });
+}
+
+QString exportFolderToAndroidPublicStorage(QObject *targetObj, const QString &dirPath, const QString &folderName) {
+    return runAndroidExportOnQtThread(targetObj, [&dirPath, &folderName]() -> QString {
+        QJniEnvironment jniEnv;
+        QJniObject ctx = QNativeInterface::QAndroidApplication::context();
+        QJniObject jDir = QJniObject::fromString(dirPath);
+        QJniObject jFolder = QJniObject::fromString(folderName);
+        QJniObject jRes = QJniObject::callStaticObjectMethod(
+            "org/windrop/app/WinDropActivity", "exportFolderToPublicStorage",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            ctx.object<jobject>(), jDir.object<jstring>(), jFolder.object<jstring>());
+        if (jniEnv.checkAndClearExceptions()) {
+            return QStringLiteral("ERR|JNI exception in exportFolderToPublicStorage");
+        }
+        if (!jRes.isValid()) {
+            return QStringLiteral("ERR|Invalid QJniObject from exportFolderToPublicStorage");
+        }
+        return jRes.toString();
+    });
+}
+#endif
 
 /// @brief Вспомогательная функция для чтения ровно length байт из TCP-сокета
 /// @details Обычный sock.read(...) может вернуть только часть данных, а остальное придет чуть позже.
@@ -321,7 +419,10 @@ struct AsyncFileWriter {
 
 Server::Server(QObject *parent) : QObject(parent) {
 #ifdef Q_OS_ANDROID
-    m_downloadFolder = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/incoming");
+    const QString pubDir = resolveAndroidPublicWinDropDir(this);
+    m_downloadFolder = !pubDir.isEmpty()
+                           ? pubDir
+                           : (QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/incoming"));
 #else
     QString defaultDownloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     if (defaultDownloads.isEmpty()) {
@@ -661,6 +762,14 @@ class Server::ClientSession {
             const QString senderTag =
                 sanitizeSenderTag(m_file.senderDeviceId.isEmpty() ? m_clientIp : m_file.senderDeviceId);
 
+#ifdef Q_OS_ANDROID
+            const QString pubDir = resolveAndroidPublicWinDropDir(&m_server);
+            if (!pubDir.isEmpty()) {
+                std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
+                m_server.m_downloadFolder = pubDir;
+            }
+#endif
+
             std::lock_guard<std::mutex> lock(m_server.m_pathMutex);
             QDir().mkpath(m_server.m_downloadFolder);
             m_file.targetPath = QDir(m_server.m_downloadFolder).filePath(m_file.fileName);
@@ -793,20 +902,30 @@ class Server::ClientSession {
 
         QString finalSavedPath = m_file.targetPath;
         QString auditLocation = m_file.targetPath;
+        QString finishedBanner = QStringLiteral("✓ Файл «%1» получен!").arg(finalFileName);
 
 #ifdef Q_OS_ANDROID
-        QJniObject jSrc = QJniObject::fromString(m_file.targetPath);
-        QJniObject jName = QJniObject::fromString(finalFileName);
-        QJniObject jUri = QJniObject::callStaticObjectMethod("org/windrop/app/WinDropActivity", "saveToPublicDownloads",
-                                                             "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
-                                                             jSrc.object<jstring>(), jName.object<jstring>());
-        if (jUri.isValid()) {
-            const QString contentUri = jUri.toString();
-            if (!contentUri.isEmpty()) {
+        if (isPublicExternalPath(m_file.targetPath)) {
+            // Файл уже записан напрямую в /storage/emulated/0/Download/WinDrop — просто индексируем для Галереи и Проводника
+            scanAndroidMediaPath(&m_server, m_file.targetPath, false);
+            finalSavedPath = m_file.targetPath;
+            auditLocation = QStringLiteral("Download/WinDrop/%1").arg(finalFileName);
+            finishedBanner = QStringLiteral("✓ «%1» → Download/WinDrop").arg(finalFileName);
+        } else {
+            const QString exportRes = exportFileToAndroidPublicStorage(&m_server, m_file.targetPath, finalFileName);
+            if (exportRes.startsWith(QStringLiteral("OK|"))) {
+                const int firstBar = 2;
+                const int secondBar = exportRes.indexOf(QLatin1Char('|'), firstBar + 1);
+                const QString publicPath = (secondBar > firstBar)
+                                               ? exportRes.mid(firstBar + 1, secondBar - firstBar - 1)
+                                               : QStringLiteral("Download/WinDrop/%1").arg(finalFileName);
+                const QString contentUri = (secondBar > 0) ? exportRes.mid(secondBar + 1) : QString();
+
                 const QString ext = QFileInfo(finalFileName).suffix().toLower();
                 const bool isImg =
                     (ext == QStringLiteral("jpg") || ext == QStringLiteral("jpeg") || ext == QStringLiteral("png") ||
-                     ext == QStringLiteral("webp") || ext == QStringLiteral("gif") || ext == QStringLiteral("bmp"));
+                     ext == QStringLiteral("webp") || ext == QStringLiteral("gif") || ext == QStringLiteral("bmp") ||
+                     ext == QStringLiteral("heic") || ext == QStringLiteral("avif"));
                 if (isImg) {
                     const QString previewDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
                                                QStringLiteral("/img_previews");
@@ -820,13 +939,26 @@ class Server::ClientSession {
                         finalSavedPath = previewPath;
                     } else {
                         QFile::remove(m_file.targetPath);
-                        finalSavedPath = contentUri;
+                        finalSavedPath = contentUri.isEmpty() ? m_file.targetPath : contentUri;
                     }
                 } else {
                     QFile::remove(m_file.targetPath);
-                    finalSavedPath = contentUri;
+                    if (!contentUri.isEmpty()) {
+                        finalSavedPath = contentUri;
+                    }
                 }
-                auditLocation = QStringLiteral("Загрузки/WinDrop/%1").arg(finalFileName);
+                auditLocation = publicPath;
+                const QString folderHint = QFileInfo(publicPath).path();
+                finishedBanner = QStringLiteral("✓ «%1» → %2").arg(finalFileName, folderHint);
+            } else {
+                const QString errDetail = exportRes.startsWith(QStringLiteral("ERR|"))
+                                              ? exportRes.mid(4)
+                                              : (exportRes.isEmpty() ? QStringLiteral("пустой ответ") : exportRes);
+                WinDrop::Audit::AuditLogger::instance().log(
+                    QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), m_clientIp,
+                    QStringLiteral("Не удалось экспортировать «%1» в публичное хранилище: %2")
+                        .arg(finalFileName, errDetail));
+                finishedBanner = QStringLiteral("⚠ «%1» (кэш: %2)").arg(finalFileName, errDetail);
             }
         }
 #endif
@@ -837,8 +969,7 @@ class Server::ClientSession {
                                                         .arg(m_file.expectedBytes)
                                                         .arg(auditLocation));
         if (m_transferSessionOpen) {
-            emit m_server.transferSessionFinished(m_currentTransferId,
-                                                  QStringLiteral("✓ Файл «%1» получен!").arg(finalFileName), true);
+            emit m_server.transferSessionFinished(m_currentTransferId, finishedBanner, true);
             m_transferSessionOpen = false;
         }
         emit m_server.fileTransferCompleted(finalFileName, finalSavedPath, m_file.expectedBytes);
@@ -892,8 +1023,11 @@ class Server::ClientSession {
         }
 
 #ifdef Q_OS_ANDROID
+        const QString pubFolderRoot = resolveAndroidPublicWinDropDir(&m_server);
         const QString baseFolderDir =
-            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/WinDrop_Folders");
+            !pubFolderRoot.isEmpty()
+                ? pubFolderRoot
+                : (QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/WinDrop_Folders"));
 #else
         const QString baseFolderDir = m_server.m_downloadFolder;
 #endif
@@ -1137,23 +1271,50 @@ class Server::ClientSession {
         const auto resBytes = resPkt.serialize();
         sendAll(m_socket, resBytes.data(), resBytes.size());
 
+        QString folderAuditLocation = m_folder.rootPath;
+        QString folderExportNote;
+#ifdef Q_OS_ANDROID
+        if (isPublicExternalPath(m_folder.rootPath)) {
+            scanAndroidMediaPath(&m_server, m_folder.rootPath, true);
+            folderAuditLocation = QStringLiteral("Download/WinDrop/%1").arg(m_folder.name);
+            folderExportNote = QStringLiteral(" → Download/WinDrop/%1").arg(m_folder.name);
+        } else {
+            const QString folderExportRes =
+                exportFolderToAndroidPublicStorage(&m_server, m_folder.rootPath, m_folder.name);
+            if (folderExportRes.startsWith(QStringLiteral("OK|"))) {
+                const QString countStr = folderExportRes.mid(3);
+                folderAuditLocation = QStringLiteral("Download/WinDrop/%1 (%2 файлов)").arg(m_folder.name, countStr);
+                folderExportNote = QStringLiteral(" → Download/WinDrop/%1").arg(m_folder.name);
+            } else {
+                const QString errDetail = folderExportRes.startsWith(QStringLiteral("ERR|"))
+                                              ? folderExportRes.mid(4)
+                                              : (folderExportRes.isEmpty() ? QStringLiteral("пустой ответ") : folderExportRes);
+                WinDrop::Audit::AuditLogger::instance().log(
+                    QStringLiteral("TRANSFER"), QStringLiteral("ERROR"), m_clientIp,
+                    QStringLiteral("Не удалось экспортировать каталог «%1» в Download/WinDrop: %2")
+                        .arg(m_folder.name, errDetail));
+                folderExportNote = QStringLiteral(" (кэш: %1)").arg(errDetail);
+            }
+        }
+#endif
+
         WinDrop::Audit::AuditLogger::instance().log(
             QStringLiteral("TRANSFER"), rootMatch ? QStringLiteral("SUCCESS") : QStringLiteral("WARN"), m_clientIp,
             QStringLiteral("Каталог «%1» принят (%2 файлов, повреждено: %3, SHA-256: %4) → %5")
                 .arg(m_folder.name)
                 .arg(m_folder.verifiedFiles)
                 .arg(m_folder.corruptedFiles)
-                .arg(rootMatch ? QStringLiteral("OK") : QStringLiteral("MISMATCH"), m_folder.rootPath));
+                .arg(rootMatch ? QStringLiteral("OK") : QStringLiteral("MISMATCH"), folderAuditLocation));
 
         if (m_transferSessionOpen) {
             const QString integrityTag = (m_folder.corruptedFiles == 0 && rootMatch)
                                              ? QStringLiteral("SHA-256 ✓")
                                              : QStringLiteral("повреждено: %1").arg(m_folder.corruptedFiles);
             emit m_server.transferSessionFinished(m_currentTransferId,
-                                                  QStringLiteral("✓ Каталог «%1» получен (%2 файлов • %3)")
+                                                  QStringLiteral("✓ Каталог «%1» (%2 файлов • %3)%4")
                                                       .arg(m_folder.name)
                                                       .arg(m_folder.verifiedFiles)
-                                                      .arg(integrityTag),
+                                                      .arg(integrityTag, folderExportNote),
                                                   true);
             m_transferSessionOpen = false;
         }

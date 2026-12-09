@@ -52,6 +52,7 @@ class AppController : public QObject {
     Q_PROPERTY(int serverPort READ serverPort NOTIFY networkStatusChanged)
     Q_PROPERTY(bool serverRunning READ serverRunning NOTIFY networkStatusChanged)
     Q_PROPERTY(QString downloadFolder READ downloadFolder WRITE setDownloadFolder NOTIFY downloadFolderChanged)
+    Q_PROPERTY(bool androidStorageGranted READ androidStorageGranted NOTIFY androidStorageStatusChanged)
     Q_PROPERTY(int quickSaveMode READ quickSaveMode WRITE setQuickSaveMode NOTIFY quickSaveChanged)
     Q_PROPERTY(bool quickSave READ quickSave WRITE setQuickSave NOTIFY quickSaveChanged)
     Q_PROPERTY(bool quickSaveFriends READ quickSaveFriends WRITE setQuickSaveFriends NOTIFY quickSaveChanged)
@@ -124,6 +125,7 @@ class AppController : public QObject {
 
     QString downloadFolder() const { return m_downloadFolder; }
     void setDownloadFolder(const QString &path);
+    bool androidStorageGranted() const { return m_androidStorageGranted; }
 
     int quickSaveMode() const { return m_quickSaveMode; }
     void setQuickSaveMode(int mode);
@@ -200,6 +202,8 @@ class AppController : public QObject {
     Q_INVOKABLE void cancelTransfer();
 
     Q_INVOKABLE void setDownloadFolderFromUrl(const QUrl &folderUrl);
+    Q_INVOKABLE void openDownloadFolder();
+    Q_INVOKABLE void requestAndroidStorageAccess();
     Q_INVOKABLE void restartServer();
     Q_INVOKABLE void stopServer();
     Q_INVOKABLE void respondIncomingTransfer(bool accepted);
@@ -252,6 +256,7 @@ class AppController : public QObject {
 
     int androidKeyboardHeight() const { return m_androidKeyboardHeight; }
     static void setNativeKeyboardHeight(int heightDp);
+    static void handleNativeStorageAccessChanged(bool granted, const QString &publicDir);
 
     // Audit actions
     Q_INVOKABLE void setAuditFilter(const QString &category, const QString &searchText);
@@ -282,6 +287,7 @@ class AppController : public QObject {
     void folderViewerRequested(const QString &rootPath, const QString &title);
     void androidBackPressed();
     void androidKeyboardHeightChanged();
+    void androidStorageStatusChanged();
     void pendingShareChanged();
 
   private:
@@ -392,6 +398,7 @@ class AppController : public QObject {
     std::atomic<bool> m_androidCanGoBack{false};
     std::atomic<qint64> m_lastBackMs{0};
     int m_androidKeyboardHeight = 0;
+    bool m_androidStorageGranted = true;
     QStringList m_pendingSharePaths;
     QString m_pendingShareText;
 

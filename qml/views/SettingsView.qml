@@ -263,10 +263,24 @@ Item {
                         }
                     }
                     SettingRow {
+                        visible: Qt.platform.os === "android"
+                        label: "Доступ к хранилищу"
+                        SettingActionText {
+                            text: AppController.androidStorageGranted
+                                  ? "Разрешён ✓"
+                                  : "Выдать доступ →"
+                            onClicked: AppController.requestAndroidStorageAccess()
+                        }
+                    }
+                    SettingRow {
                         label: "Папка загрузок"
                         SettingActionText {
                             text: AppController.downloadFolder
-                            onClicked: downloadFolderDialog.open()
+                            onClicked: Qt.platform.os === "android"
+                                       ? (AppController.androidStorageGranted
+                                          ? AppController.openDownloadFolder()
+                                          : AppController.requestAndroidStorageAccess())
+                                       : downloadFolderDialog.open()
                         }
                     }
                     SettingRow {
