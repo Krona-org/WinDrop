@@ -24,3 +24,25 @@ CMakeUserPresets.json
 Thumbs.db
 Desktop.ini
 .DS_Store
+Основы ОС Курсач (1).pdf
+coursework/Курсовая ОС (оригинал).docx
+coursework/Курсовая ОС.pdf
+coursework/build_docx.py
+coursework/explanatory_note.md
+coursework/README.md
+coursework/review_and_plan.md
+coursework/zadanie.md
+coursework/diagrams/generate_diagrams.py
+coursework/listings/01_protocol.h
+coursework/listings/02_server.cpp
+coursework/listings/03_client.cpp
+coursework/listings/04_discovery.cpp
+coursework/listings/05_audit.cpp
+coursework/sections/00_intro.md
+coursework/sections/01_problem_statement.md
+coursework/sections/02_solution_choice.md
+coursework/sections/03_1_protocol.md
+coursework/sections/03_2_components.md
+coursework/sections/03_3_debugging.md
+coursework/sections/04_testing.md
+coursework/sections/05_conclusion_and_refs.md
