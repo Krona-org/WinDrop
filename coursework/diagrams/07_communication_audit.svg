@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="718" viewBox="0 0 1280 718">
+
+  <defs>
+    <!-- Синхронный вызов / переход состояния (закрашенный треугольник) -->
+    <marker id="arrow-filled" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1f2937"/>
+    </marker>
+    <!-- Асинхронный вызов / зависимость / возврат (открытая стрелка) -->
+    <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+    </marker>
+    <!-- Обобщение / наследование (незакрашенный треугольник) -->
+    <marker id="arrow-generalize" viewBox="0 0 14 12" refX="13" refY="6" markerWidth="11" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1 L 13 6 L 1 11 z" fill="#ffffff" stroke="#1f2937" stroke-width="1.5"/>
+    </marker>
+    <!-- Композиция (закрашенный ромб на начале линии) -->
+    <marker id="diamond-comp" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="13" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 8 1 L 15 5 L 8 9 z" fill="#1f2937" stroke="#1f2937" stroke-width="1"/>
+    </marker>
+    <!-- Синяя стрелка для коммуникации -->
+    <marker id="arrow-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e40af"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="1" dy="2" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+  <style>
+    text { font-family: Segoe UI, Arial, sans-serif; fill: #111827; }
+    .title { font-size: 16.5px; font-weight: 700; text-anchor: middle; }
+    .box-title { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+    .box-sub { font-size: 11px; fill: #374151; text-anchor: middle; }
+    .label { font-size: 11.5px; }
+    .label-bold { font-size: 11.5px; font-weight: 700; }
+    .label-mono { font-family: Consolas, Courier New, monospace; font-size: 10.8px; fill: #111827; }
+    .stereo { font-size: 10.5px; fill: #4b5563; font-style: italic; text-anchor: middle; }
+    .frame-tag { font-size: 11.5px; font-weight: 700; fill: #1e3a8a; }
+    .mult { font-size: 10.5px; font-weight: 700; fill: #374151; }
+  </style>
+
+  <rect width="1280" height="718" fill="#ffffff"/>
+<text x="640.0" y="26" class="title">UML-диаграмма коммуникации при рассылке сообщений и аудите в WinDrop</text>
+  <rect x="20" y="44" width="1240" height="606" fill="none" stroke="#1f2937" stroke-width="1.6"/><polygon points="20,44 586.8000000000001,44 586.8000000000001,62 576.8000000000001,70 20,70" fill="#eef2ff" stroke="#1f2937" stroke-width="1.4"/><text x="30" y="61" class="frame-tag">sd</text><text x="53.0" y="61" class="label-bold">Широковещательная / групповая отправка сообщения в P2P-сети с аудитом</text>
+  <circle cx="82" cy="246" r="11" fill="#ffffff" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="82" y1="257" x2="82" y2="286" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="66" y1="268" x2="98" y2="268" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="82" y1="286" x2="68" y2="306" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="82" y1="286" x2="96" y2="306" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="82" y="324" class="box-title">Пользователь</text>
+  <text x="82" y="339" class="box-sub">(Отправитель)</text>
+  <rect x="205" y="248" width="175" height="56" rx="3" fill="#eff6ff" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="292.5" y="272" class="box-title" text-decoration="underline">ctrlA : AppController</text>
+  <text x="292.5" y="290" class="box-sub">Узел A (GUI / логика)</text>
+  <rect x="195" y="492" width="195" height="56" rx="3" fill="#fff7ed" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="292.5" y="516" class="box-title" text-decoration="underline">chatsA : ChatListModel</text>
+  <text x="292.5" y="534" class="box-sub">Узел A (чаты и участники)</text>
+  <rect x="510" y="248" width="155" height="56" rx="3" fill="#eff6ff" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="587.5" y="272" class="box-title" text-decoration="underline">clientA : Client</text>
+  <text x="587.5" y="290" class="box-sub">Узел A (TCP-клиент)</text>
+  <rect x="785" y="248" width="165" height="56" rx="3" fill="#f0f9ff" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="867.5" y="272" class="box-title" text-decoration="underline">serverB : Server</text>
+  <text x="867.5" y="290" class="box-sub">Узел B (TCP-сервер)</text>
+  <rect x="775" y="492" width="185" height="56" rx="3" fill="#f0fdf4" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="867.5" y="516" class="box-title" text-decoration="underline">auditB : AuditLogger</text>
+  <text x="867.5" y="534" class="box-sub">Узел B (SHA-256 chain)</text>
+  <rect x="975" y="102" width="190" height="56" rx="3" fill="#eff6ff" stroke="#1f2937" stroke-width="1.6" filter="url(#shadow)"/>
+  <text x="1070.0" y="126" class="box-title" text-decoration="underline">ctrlB : AppController</text>
+  <text x="1070.0" y="144" class="box-sub">Узел B (ChatView GUI)</text>
+  <line x1="108" y1="276" x2="205" y2="276" stroke="#1f2937" stroke-width="1.6"/>
+  <line x1="292" y1="304" x2="292" y2="492" stroke="#1f2937" stroke-width="1.6"/>
+  <line x1="380" y1="276" x2="510" y2="276" stroke="#1f2937" stroke-width="1.6"/>
+  <line x1="665" y1="276" x2="785" y2="276" stroke="#1f2937" stroke-width="1.6"/>
+  <line x1="867" y1="304" x2="867" y2="492" stroke="#1f2937" stroke-width="1.6"/>
+  <line x1="885" y1="248" x2="1035" y2="158" stroke="#1f2937" stroke-width="1.6"/>
+  <text x="725" y="294" class="stereo">«TCP: 8000–8015»</text>
+  <path d="M 960 506 L 1004 506 L 1004 536 L 960 536" fill="none" stroke="#1f2937" stroke-width="1.5"/>
+  <line x1="134" y1="263" x2="178" y2="263" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="156" y="224" class="label-mono" text-anchor="middle">1: sendChatMessage(</text>
+  <text x="156" y="239" class="label-mono" text-anchor="middle">   text)</text>
+  <line x1="279" y1="366" x2="279" y2="416" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="268" y="384" class="label-mono" text-anchor="end">1.1: chat := findById(</text>
+  <text x="268" y="399" class="label-mono" text-anchor="end">     activeChatId)</text>
+  <line x1="422" y1="263" x2="468" y2="263" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-open)"/>
+  <text x="445" y="206" class="label-mono" text-anchor="middle">1.2* [for each peer]:</text>
+  <text x="445" y="221" class="label-mono" text-anchor="middle">sendMessageAsync(ip,</text>
+  <text x="445" y="236" class="label-mono" text-anchor="middle">port, text)</text>
+  <line x1="702" y1="263" x2="748" y2="263" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-open)"/>
+  <text x="725" y="222" class="label-mono" text-anchor="middle">1.2.1: sendPacket(</text>
+  <text x="725" y="237" class="label-mono" text-anchor="middle">TextMessage, payload)</text>
+  <line x1="854" y1="366" x2="854" y2="416" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="842" y="384" class="label-mono" text-anchor="end">1.2.1.1: log(MESSAGE,</text>
+  <text x="842" y="399" class="label-mono" text-anchor="end">INFO, ip, details)</text>
+  <line x1="1018" y1="496" x2="1018" y2="520" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="1028" y="496" class="label-mono" text-anchor="start">1.2.1.1.1: hash :=</text>
+  <text x="1028" y="511" class="label-mono" text-anchor="start">  computeEntryHash(prev, entry)</text>
+  <line x1="1018" y1="532" x2="1018" y2="556" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="1028" y="536" class="label-mono" text-anchor="start">1.2.1.1.2: appendLine(</text>
+  <text x="1028" y="551" class="label-mono" text-anchor="start">  windrop_audit.log)</text>
+  <line x1="906" y1="218" x2="962" y2="184" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-open)"/>
+  <text x="912" y="134" class="label-mono" text-anchor="end">1.2.1.2: textMessageReceivedFrom(</text>
+  <text x="912" y="149" class="label-mono" text-anchor="end">sender, ip, deviceId, text)</text>
+  <rect x="26" y="666" width="1228" height="36" rx="6" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.1"/>
+  <text x="40" y="688" class="label-bold" fill="#374151">Условные обозначения:</text>
+  <line x1="204.0" y1="684" x2="238.0" y2="684" stroke="#1f2937" stroke-width="1.6"/>
+  <text x="248.0" y="688" class="label">линия связи (Link)</text>
+  <line x1="463.5" y1="684" x2="497.5" y2="684" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-filled)"/>
+  <text x="507.5" y="688" class="label">синхронный вызов</text>
+  <line x1="723.0" y1="684" x2="757.0" y2="684" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-open)"/>
+  <text x="767.0" y="688" class="label">асинхронное сообщение / сигнал</text>
+  <text x="982.5" y="688" class="label-mono" font-weight="700" text-anchor="start">* [...]</text>
+  <text x="1048.3" y="688" class="label">итерация (цикл по узлам)</text>
+</svg>

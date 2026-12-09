@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="760" viewBox="0 0 1180 760">
+
+  <defs>
+    <!-- Синхронный вызов / переход состояния (закрашенный треугольник) -->
+    <marker id="arrow-filled" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1f2937"/>
+    </marker>
+    <!-- Асинхронный вызов / зависимость / возврат (открытая стрелка) -->
+    <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+    </marker>
+    <!-- Обобщение / наследование (незакрашенный треугольник) -->
+    <marker id="arrow-generalize" viewBox="0 0 14 12" refX="13" refY="6" markerWidth="11" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1 L 13 6 L 1 11 z" fill="#ffffff" stroke="#1f2937" stroke-width="1.5"/>
+    </marker>
+    <!-- Композиция (закрашенный ромб на начале линии) -->
+    <marker id="diamond-comp" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="13" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 8 1 L 15 5 L 8 9 z" fill="#1f2937" stroke="#1f2937" stroke-width="1"/>
+    </marker>
+    <!-- Синяя стрелка для коммуникации -->
+    <marker id="arrow-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e40af"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="1" dy="2" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+  <style>
+    text { font-family: Segoe UI, Arial, sans-serif; fill: #111827; }
+    .title { font-size: 16.5px; font-weight: 700; text-anchor: middle; }
+    .box-title { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+    .box-sub { font-size: 11px; fill: #374151; text-anchor: middle; }
+    .label { font-size: 11.5px; }
+    .label-bold { font-size: 11.5px; font-weight: 700; }
+    .label-mono { font-family: Consolas, Courier New, monospace; font-size: 10.8px; fill: #111827; }
+    .stereo { font-size: 10.5px; fill: #4b5563; font-style: italic; text-anchor: middle; }
+    .frame-tag { font-size: 11.5px; font-weight: 700; fill: #1e3a8a; }
+    .mult { font-size: 10.5px; font-weight: 700; fill: #374151; }
+  </style>
+
+  <rect width="1180" height="760" fill="#ffffff"/>
+<text x="590.0" y="28" class="title">UML-диаграмма развёртывания P2P-системы WinDrop в ЛВС</text>
+  <polygon points="40,82 54,68 384,68 370,82" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="370,82 384,68 384,423 370,437" fill="#cbd5e1" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="40" y="82" width="330" height="355" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="205.0" y="100" class="stereo">«device»</text>
+  <text x="205.0" y="117" class="box-title">Рабочая станция 1 (Узел A)</text>
+  <polygon points="58,144 68,134 354,134 344,144" fill="#dbeafe" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="344,144 354,134 354,409 344,419" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="58" y="144" width="286" height="275" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="201.0" y="162" class="stereo">«executionEnvironment»</text>
+  <text x="201.0" y="179" class="box-title">ОС Windows 10/11 (Qt6 Runtime)</text>
+  <rect x="74" y="196" width="254" height="54" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="310,202 318,202 322,206 322,216 310,216" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="318,202 318,206 322,206" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="201.0" y="211" class="stereo">«artifact»</text>
+  <text x="201.0" y="227" class="label-bold" text-anchor="middle">WinDrop.exe</text>
+  <text x="201.0" y="241" class="box-sub">Server + Client + Discovery + GUI</text>
+  <rect x="74" y="262" width="254" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="310,268 318,268 322,272 322,282 310,282" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="318,268 318,272 322,272" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="201.0" y="277" class="stereo">«artifact»</text>
+  <text x="201.0" y="293" class="label-bold" text-anchor="middle">profile.wdv</text>
+  <text x="201.0" y="307" class="box-sub">Зашифрованный профиль (ChaCha20)</text>
+  <rect x="74" y="326" width="254" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="310,332 318,332 322,336 322,346 310,346" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="318,332 318,336 322,336" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="201.0" y="341" class="stereo">«artifact»</text>
+  <text x="201.0" y="357" class="label-bold" text-anchor="middle">windrop_audit.log</text>
+  <text x="201.0" y="371" class="box-sub">Журнал аудита (SHA-256 hash-chain)</text>
+  <polygon points="425,82 439,68 769,68 755,82" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="755,82 769,68 769,423 755,437" fill="#cbd5e1" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="425" y="82" width="330" height="355" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="590.0" y="100" class="stereo">«device»</text>
+  <text x="590.0" y="117" class="box-title">Рабочая станция 2 (Узел B)</text>
+  <polygon points="443,144 453,134 739,134 729,144" fill="#dbeafe" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="729,144 739,134 739,409 729,419" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="443" y="144" width="286" height="275" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="586.0" y="162" class="stereo">«executionEnvironment»</text>
+  <text x="586.0" y="179" class="box-title">ОС Windows 10/11 (Qt6 Runtime)</text>
+  <rect x="459" y="196" width="254" height="54" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="695,202 703,202 707,206 707,216 695,216" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="703,202 703,206 707,206" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="586.0" y="211" class="stereo">«artifact»</text>
+  <text x="586.0" y="227" class="label-bold" text-anchor="middle">WinDrop.exe</text>
+  <text x="586.0" y="241" class="box-sub">Server + Client + Discovery + GUI</text>
+  <rect x="459" y="262" width="254" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="695,268 703,268 707,272 707,282 695,282" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="703,268 703,272 707,272" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="586.0" y="277" class="stereo">«artifact»</text>
+  <text x="586.0" y="293" class="label-bold" text-anchor="middle">profile.wdv</text>
+  <text x="586.0" y="307" class="box-sub">Зашифрованный профиль (ChaCha20)</text>
+  <rect x="459" y="326" width="254" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="695,332 703,332 707,336 707,346 695,346" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="703,332 703,336 707,336" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="586.0" y="341" class="stereo">«artifact»</text>
+  <text x="586.0" y="357" class="label-bold" text-anchor="middle">windrop_audit.log</text>
+  <text x="586.0" y="371" class="box-sub">Журнал аудита (SHA-256 hash-chain)</text>
+  <polygon points="810,82 824,68 1149,68 1135,82" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="1135,82 1149,68 1149,423 1135,437" fill="#cbd5e1" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="810" y="82" width="325" height="355" fill="#f0fdf4" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="972.5" y="100" class="stereo">«device»</text>
+  <text x="972.5" y="117" class="box-title">Мобильное устройство (Узел C)</text>
+  <polygon points="828,144 838,134 1118,134 1108,144" fill="#d1fae5" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="1108,144 1118,134 1118,409 1108,419" fill="#a7f3d0" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="828" y="144" width="280" height="275" fill="#ecfdf5" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="968.0" y="162" class="stereo">«executionEnvironment»</text>
+  <text x="968.0" y="179" class="box-title">ОС Android 8+ (Qt6 Android)</text>
+  <rect x="844" y="196" width="248" height="54" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="1074,202 1082,202 1086,206 1086,216 1074,216" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="1082,202 1082,206 1086,206" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="968.0" y="211" class="stereo">«artifact»</text>
+  <text x="968.0" y="227" class="label-bold" text-anchor="middle">WinDrop.apk</text>
+  <text x="968.0" y="241" class="box-sub">Server + Client + Discovery + MobileUI</text>
+  <rect x="844" y="262" width="248" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="1074,268 1082,268 1086,272 1086,282 1074,282" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="1082,268 1082,272 1086,272" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="968.0" y="277" class="stereo">«artifact»</text>
+  <text x="968.0" y="293" class="label-bold" text-anchor="middle">profile.wdv</text>
+  <text x="968.0" y="307" class="box-sub">Зашифрованный профиль (ChaCha20)</text>
+  <rect x="844" y="326" width="248" height="52" fill="#ffffff" stroke="#1f2937" stroke-width="1.3"/>
+  <polygon points="1074,332 1082,332 1086,336 1086,346 1074,346" fill="#ffffff" stroke="#1f2937" stroke-width="1"/>
+  <polyline points="1082,332 1082,336 1086,336" fill="none" stroke="#1f2937" stroke-width="1"/>
+  <text x="968.0" y="341" class="stereo">«artifact»</text>
+  <text x="968.0" y="357" class="label-bold" text-anchor="middle">windrop_audit.log</text>
+  <text x="968.0" y="371" class="box-sub">Локальный журнал аудита</text>
+  <polygon points="350,560 364,546 844,546 830,560" fill="#fef3c7" stroke="#1f2937" stroke-width="1.4"/>
+  <polygon points="830,560 844,546 844,664 830,678" fill="#fde68a" stroke="#1f2937" stroke-width="1.4"/>
+  <rect x="350" y="560" width="480" height="118" fill="#fffbeb" stroke="#1f2937" stroke-width="1.5"/>
+  <text x="590.0" y="578" class="stereo">«device»</text>
+  <text x="590.0" y="595" class="box-title">Коммутатор / Wi-Fi маршрутизатор ЛВС</text>
+  <text x="590" y="616" class="label" text-anchor="middle">Транспортная среда локальной сети (IPv4, Ethernet / Wi-Fi)</text>
+  <text x="590" y="636" class="label-mono" text-anchor="middle">Прямой P2P-обмен узлов без выделенного центрального сервера</text>
+  <text x="590" y="656" class="label-mono" text-anchor="middle">TCP 8000–8015 (WinDrop v3) | UDP 8088 (Broadcast WINDROP2)</text>
+  <path d="M 205 437 L 205 618 L 350 618" fill="none" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="215" y="486" class="label-mono">«TCP/IP: 8000–8015»</text>
+  <text x="215" y="504" class="label-mono">«UDP: 8088»</text>
+  <line x1="590" y1="437" x2="590" y2="546" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="600" y="486" class="label-mono">«TCP/IP: 8000–8015»</text>
+  <text x="600" y="504" class="label-mono">«UDP: 8088»</text>
+  <path d="M 972 437 L 972 618 L 844 618" fill="none" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="982" y="486" class="label-mono">«TCP/IP: 8000–8015»</text>
+  <text x="982" y="504" class="label-mono">«UDP: 8088»</text>
+  <line x1="384" y1="250" x2="425" y2="250" stroke="#1e40af" stroke-width="1.6" stroke-dasharray="5,3"/>
+  <line x1="769" y1="250" x2="810" y2="250" stroke="#1e40af" stroke-width="1.6" stroke-dasharray="5,3"/>
+  <rect x="26" y="706" width="1128" height="36" rx="6" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.1"/>
+  <text x="40" y="728" class="label-bold" fill="#374151">Условные обозначения:</text>
+  <polygon points="209.0,720 214.0,715 228.0,715 223.0,720" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.1"/>
+  <polygon points="223.0,720 228.0,715 228.0,728 223.0,733" fill="#cbd5e1" stroke="#1f2937" stroke-width="1.1"/>
+  <rect x="209.0" y="720" width="14" height="13" fill="#ffffff" stroke="#1f2937" stroke-width="1.2"/>
+  <text x="236.0" y="728" class="label">узел («device» / ОС)</text>
+  <polygon points="446.5,716 455.5,716 459.5,720 459.5,732 446.5,732" fill="#ffffff" stroke="#1f2937" stroke-width="1.2"/>
+  <polyline points="455.5,716 455.5,720 459.5,720" fill="none" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="468.5" y="728" class="label">артефакт («artifact»)</text>
+  <line x1="673.0" y1="724" x2="707.0" y2="724" stroke="#1f2937" stroke-width="1.6"/>
+  <text x="717.0" y="728" class="label">канал связи ЛВС</text>
+  <line x1="907.5" y1="724" x2="941.5" y2="724" stroke="#1e40af" stroke-width="1.6" stroke-dasharray="5,3"/>
+  <text x="951.5" y="728" class="label">логический P2P-сеанс</text>
+</svg>

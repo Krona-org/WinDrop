@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="868" viewBox="0 0 1220 868">
+
+  <defs>
+    <!-- Синхронный вызов / переход состояния (закрашенный треугольник) -->
+    <marker id="arrow-filled" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1f2937"/>
+    </marker>
+    <!-- Асинхронный вызов / зависимость / возврат (открытая стрелка) -->
+    <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+    </marker>
+    <!-- Обобщение / наследование (незакрашенный треугольник) -->
+    <marker id="arrow-generalize" viewBox="0 0 14 12" refX="13" refY="6" markerWidth="11" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1 L 13 6 L 1 11 z" fill="#ffffff" stroke="#1f2937" stroke-width="1.5"/>
+    </marker>
+    <!-- Композиция (закрашенный ромб на начале линии) -->
+    <marker id="diamond-comp" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="13" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 8 1 L 15 5 L 8 9 z" fill="#1f2937" stroke="#1f2937" stroke-width="1"/>
+    </marker>
+    <!-- Синяя стрелка для коммуникации -->
+    <marker id="arrow-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e40af"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="1" dy="2" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+  <style>
+    text { font-family: Segoe UI, Arial, sans-serif; fill: #111827; }
+    .title { font-size: 16.5px; font-weight: 700; text-anchor: middle; }
+    .box-title { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+    .box-sub { font-size: 11px; fill: #374151; text-anchor: middle; }
+    .label { font-size: 11.5px; }
+    .label-bold { font-size: 11.5px; font-weight: 700; }
+    .label-mono { font-family: Consolas, Courier New, monospace; font-size: 10.8px; fill: #111827; }
+    .stereo { font-size: 10.5px; fill: #4b5563; font-style: italic; text-anchor: middle; }
+    .frame-tag { font-size: 11.5px; font-weight: 700; fill: #1e3a8a; }
+    .mult { font-size: 10.5px; font-weight: 700; fill: #374151; }
+  </style>
+
+  <rect width="1220" height="868" fill="#ffffff"/>
+<text x="610.0" y="28" class="title">UML-диаграмма вариантов использования системы WinDrop</text>
+  <rect x="195" y="48" width="995" height="748" rx="6" fill="#fcfdff" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="692" y="73" class="box-title">Система обмена сообщениями и файлами WinDrop</text>
+  <circle cx="88" cy="392" r="11" fill="#ffffff" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="88" y1="403" x2="88" y2="432" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="72" y1="414" x2="104" y2="414" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="88" y1="432" x2="74" y2="452" stroke="#1f2937" stroke-width="1.8"/>
+  <line x1="88" y1="432" x2="102" y2="452" stroke="#1f2937" stroke-width="1.8"/>
+  <text x="88" y="470" class="box-title">Пользователь</text>
+  <ellipse cx="355" cy="118" rx="130" ry="24" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="122" class="label-bold" text-anchor="middle">Авторизоваться в профиле</text>
+  <ellipse cx="355" cy="192" rx="130" ry="26" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="189" class="label-bold" text-anchor="middle">Управлять контактами</text>
+  <text x="355" y="205" class="box-sub" text-anchor="middle">и группами</text>
+  <ellipse cx="355" cy="310" rx="130" ry="26" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="314" class="label-bold" text-anchor="middle">Отправить сообщение</text>
+  <ellipse cx="355" cy="488" rx="130" ry="26" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="492" class="label-bold" text-anchor="middle">Отправить файлы</text>
+  <ellipse cx="355" cy="608" rx="130" ry="26" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="612" class="label-bold" text-anchor="middle">Принять входящие файлы</text>
+  <ellipse cx="355" cy="688" rx="130" ry="24" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="692" class="label-bold" text-anchor="middle">Просмотреть журнал аудита</text>
+  <ellipse cx="355" cy="756" rx="130" ry="24" fill="#eff6ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="355" y="760" class="label-bold" text-anchor="middle">Настроить параметры узла</text>
+  <ellipse cx="710" cy="398" rx="118" ry="26" fill="#fffbeb" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="710" y="395" class="label-bold" text-anchor="middle">Выбрать получателя</text>
+  <text x="710" y="411" class="box-sub" text-anchor="middle">(узел или группу)</text>
+  <ellipse cx="1025" cy="250" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1025" y="254" class="label-bold" text-anchor="middle">Отправить личное сообщение</text>
+  <ellipse cx="1025" cy="304" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1025" y="308" class="label-bold" text-anchor="middle">Отправить сообщение группе</text>
+  <ellipse cx="1025" cy="358" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1025" y="362" class="label-bold" text-anchor="middle">Отправить сообщение всем</text>
+  <ellipse cx="1025" cy="456" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1025" y="460" class="label-bold" text-anchor="middle">Отправить файл / медиа</text>
+  <ellipse cx="1025" cy="514" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1025" y="518" class="label-bold" text-anchor="middle">Отправить каталог</text>
+  <ellipse cx="755" cy="192" rx="132" ry="24" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="755" y="196" class="label-bold" text-anchor="middle">Верифицировать собеседника</text>
+  <ellipse cx="755" cy="578" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="755" y="582" class="label-bold" text-anchor="middle">Подтвердить приём вручную</text>
+  <ellipse cx="755" cy="634" rx="132" ry="22" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="755" y="638" class="label-bold" text-anchor="middle">Докачать прерванный файл</text>
+  <ellipse cx="755" cy="688" rx="132" ry="24" fill="#f8fafc" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="755" y="692" class="label-bold" text-anchor="middle">Проверить целостность журнала</text>
+  <line x1="118" y1="416" x2="225" y2="118" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="192" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="310" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="488" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="608" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="688" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="118" y1="416" x2="225" y2="756" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="478" y1="324" x2="598" y2="386" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="548" y="346" class="stereo">«include»</text>
+  <line x1="478" y1="474" x2="598" y2="410" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="548" y="458" class="stereo">«include»</text>
+  <path d="M 893 250 L 866 250 L 866 358 L 893 358" fill="none" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="893" y1="304" x2="486" y2="304" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-generalize)"/>
+  <path d="M 893 456 L 866 456 L 866 514 L 893 514" fill="none" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="866" y1="488" x2="486" y2="488" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-generalize)"/>
+  <line x1="623" y1="192" x2="486" y2="192" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="555" y="184" class="stereo">«extend»</text>
+  <line x1="623" y1="578" x2="484" y2="598" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="550" y="579" class="stereo">«extend»</text>
+  <line x1="623" y1="634" x2="484" y2="616" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="550" y="641" class="stereo">«extend»</text>
+  <line x1="623" y1="688" x2="486" y2="688" stroke="#1f2937" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#arrow-open)"/>
+  <text x="555" y="680" class="stereo">«extend»</text>
+  <rect x="26" y="814" width="1168" height="36" rx="6" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.1"/>
+  <text x="40" y="836" class="label-bold" fill="#374151">Условные обозначения:</text>
+  <line x1="204.0" y1="832" x2="238.0" y2="832" stroke="#1f2937" stroke-width="1.6"/>
+  <text x="248.0" y="836" class="label">ассоциация (актор — прецедент)</text>
+  <line x1="530.0" y1="832" x2="564.0" y2="832" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-generalize)"/>
+  <text x="574.0" y="836" class="label">обобщение (частный → общий)</text>
+  <line x1="856.0" y1="832" x2="890.0" y2="832" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrow-open)"/>
+  <text x="900.0" y="836" class="label">«include» (обязат.) / «extend» (опц.)</text>
+</svg>

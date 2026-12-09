@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1380" height="1054" viewBox="0 0 1380 1054">
+
+  <defs>
+    <!-- Синхронный вызов / переход состояния (закрашенный треугольник) -->
+    <marker id="arrow-filled" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1f2937"/>
+    </marker>
+    <!-- Асинхронный вызов / зависимость / возврат (открытая стрелка) -->
+    <marker id="arrow-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5" fill="none" stroke="#1f2937" stroke-width="1.6"/>
+    </marker>
+    <!-- Обобщение / наследование (незакрашенный треугольник) -->
+    <marker id="arrow-generalize" viewBox="0 0 14 12" refX="13" refY="6" markerWidth="11" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 1 1 L 13 6 L 1 11 z" fill="#ffffff" stroke="#1f2937" stroke-width="1.5"/>
+    </marker>
+    <!-- Композиция (закрашенный ромб на начале линии) -->
+    <marker id="diamond-comp" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="13" markerHeight="9" orient="auto">
+      <path d="M 1 5 L 8 1 L 15 5 L 8 9 z" fill="#1f2937" stroke="#1f2937" stroke-width="1"/>
+    </marker>
+    <!-- Синяя стрелка для коммуникации -->
+    <marker id="arrow-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#1e40af"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="1" dy="2" stdDeviation="1.8" flood-color="#000000" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+  <style>
+    text { font-family: Segoe UI, Arial, sans-serif; fill: #111827; }
+    .title { font-size: 16.5px; font-weight: 700; text-anchor: middle; }
+    .box-title { font-size: 12.5px; font-weight: 700; text-anchor: middle; }
+    .box-sub { font-size: 11px; fill: #374151; text-anchor: middle; }
+    .label { font-size: 11.5px; }
+    .label-bold { font-size: 11.5px; font-weight: 700; }
+    .label-mono { font-family: Consolas, Courier New, monospace; font-size: 10.8px; fill: #111827; }
+    .stereo { font-size: 10.5px; fill: #4b5563; font-style: italic; text-anchor: middle; }
+    .frame-tag { font-size: 11.5px; font-weight: 700; fill: #1e3a8a; }
+    .mult { font-size: 10.5px; font-weight: 700; fill: #374151; }
+  </style>
+
+  <rect width="1380" height="1054" fill="#ffffff"/>
+<text x="690.0" y="28" class="title">UML-диаграмма классов системы WinDrop</text>
+  <rect x="52" y="52" width="260" height="102" fill="#f3f4f6" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="182.0" y="67" class="stereo">«Qt6 Core»</text>
+  <text x="182.0" y="82" class="box-title">QAbstractListModel</text>
+  <line x1="52" y1="90" x2="312" y2="90" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="105" class="label-mono">- roleNames : QHash</text>
+  <line x1="52" y1="113.5" x2="312" y2="113.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="127.5" class="label-mono">+ rowCount() : int</text>
+  <text x="61" y="142.0" class="label-mono">+ data() : QVariant</text>
+  <rect x="415" y="52" width="510" height="180" fill="#fefce8" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="670.0" y="67" class="box-title">AppController</text>
+  <line x1="415" y1="75" x2="925" y2="75" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="424" y="90" class="label-mono">- m_server : Server*</text>
+  <text x="424" y="104.5" class="label-mono">- m_client : Client*</text>
+  <text x="424" y="119.0" class="label-mono">- m_discovery : DiscoveryService*</text>
+  <text x="424" y="133.5" class="label-mono">- m_vault : ProfileVault</text>
+  <text x="424" y="148.0" class="label-mono">- m_fileQueue : vector&lt;QueuedFileJob&gt;</text>
+  <line x1="415" y1="156.5" x2="925" y2="156.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="424" y="170.5" class="label-mono">+ sendChatMessage(text : QString) : void</text>
+  <text x="424" y="185.0" class="label-mono">+ sendChatFile(url : QUrl) : void</text>
+  <text x="424" y="199.5" class="label-mono">+ createGroupChat(name, members) : bool</text>
+  <text x="424" y="214.0" class="label-mono">+ verifyAuditIntegrity() : void</text>
+  <rect x="1035" y="52" width="305" height="148" fill="#f0fdf4" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1187.5" y="67" class="stereo">«Singleton»</text>
+  <text x="1187.5" y="82" class="box-title">AuditLogger</text>
+  <line x1="1035" y1="90" x2="1340" y2="90" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="1044" y="105" class="label-mono">- m_mutex : std::mutex</text>
+  <text x="1044" y="119.5" class="label-mono">- m_entries : vector&lt;AuditEntry&gt;</text>
+  <text x="1044" y="134.0" class="label-mono">- m_lastHash : QString</text>
+  <line x1="1035" y1="142.5" x2="1340" y2="142.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="1044" y="156.5" class="label-mono">+ instance() : AuditLogger&amp;</text>
+  <text x="1044" y="171.0" class="label-mono">+ log(cat, status, src, details) : void</text>
+  <text x="1044" y="185.5" class="label-mono">+ verifyHashChain() : bool</text>
+  <rect x="52" y="198" width="260" height="74" fill="#ffffff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="182.0" y="213" class="box-title">DeviceListModel</text>
+  <line x1="52" y1="221" x2="312" y2="221" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="236" class="label-mono">- m_devices : vector&lt;DeviceItem&gt;</text>
+  <line x1="52" y1="244.5" x2="312" y2="244.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="258.5" class="label-mono">+ setDevices(list) : void</text>
+  <rect x="52" y="288" width="260" height="74" fill="#ffffff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="182.0" y="303" class="box-title">ChatListModel</text>
+  <line x1="52" y1="311" x2="312" y2="311" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="326" class="label-mono">- m_chats : vector&lt;ChatItem&gt;</text>
+  <line x1="52" y1="334.5" x2="312" y2="334.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="348.5" class="label-mono">+ setFilter(q : QString) : void</text>
+  <rect x="52" y="378" width="260" height="74" fill="#ffffff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="182.0" y="393" class="box-title">MessageListModel</text>
+  <line x1="52" y1="401" x2="312" y2="401" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="416" class="label-mono">- m_messages : vector&lt;MessageItem&gt;</text>
+  <line x1="52" y1="424.5" x2="312" y2="424.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="438.5" class="label-mono">+ appendMessage(msg) : void</text>
+  <rect x="52" y="468" width="260" height="86" fill="#ffffff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="182.0" y="483" class="box-title">AuditLogModel</text>
+  <line x1="52" y1="491" x2="312" y2="491" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="506" class="label-mono">- m_all : vector&lt;AuditEntry&gt;</text>
+  <text x="61" y="520.5" class="label-mono">- m_categoryFilter : QString</text>
+  <line x1="52" y1="529.0" x2="312" y2="529.0" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="543.0" class="label-mono">+ setFilter(cat, search) : void</text>
+  <rect x="1035" y="246" width="305" height="120" fill="#f0fdf4" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="1187.5" y="261" class="stereo">«struct»</text>
+  <text x="1187.5" y="276" class="box-title">AuditEntry</text>
+  <line x1="1035" y1="284" x2="1340" y2="284" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="1044" y="299" class="label-mono">+ timestamp : QString</text>
+  <text x="1044" y="313.5" class="label-mono">+ category : QString</text>
+  <text x="1044" y="328.0" class="label-mono">+ status : QString</text>
+  <text x="1044" y="342.5" class="label-mono">+ source : QString</text>
+  <text x="1044" y="357.0" class="label-mono">+ hash : QString</text>
+  <rect x="370" y="306" width="275" height="166" fill="#f0f9ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="507.5" y="321" class="box-title">WinDrop::Net::Server</text>
+  <line x1="370" y1="329" x2="645" y2="329" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="379" y="344" class="label-mono">- m_tcpServer : InternalTcpServer*</text>
+  <text x="379" y="358.5" class="label-mono">- m_port : int</text>
+  <text x="379" y="373.0" class="label-mono">- m_quickSave : bool</text>
+  <text x="379" y="387.5" class="label-mono">- m_pathMutex : std::mutex</text>
+  <text x="379" y="402.0" class="label-mono">- m_activePartPaths : set&lt;QString&gt;</text>
+  <line x1="370" y1="410.5" x2="645" y2="410.5" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="379" y="424.5" class="label-mono">+ start(port : int) : bool</text>
+  <text x="379" y="439.0" class="label-mono">+ stop() : void</text>
+  <text x="379" y="453.5" class="label-mono">- handleClientDescriptor(sd) : void</text>
+  <rect x="715" y="306" width="275" height="166" fill="#f0f9ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="852.5" y="321" class="box-title">WinDrop::Net::Client</text>
+  <line x1="715" y1="329" x2="990" y2="329" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="724" y="344" class="label-mono">- m_isSending : atomic&lt;bool&gt;</text>
+  <text x="724" y="358.5" class="label-mono">- m_workerThread : std::thread</text>
+  <line x1="715" y1="367.0" x2="990" y2="367.0" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="724" y="381.0" class="label-mono">+ sendMessageAsync(...) : void</text>
+  <text x="724" y="395.5" class="label-mono">+ sendFileAsync(...) : void</text>
+  <text x="724" y="410.0" class="label-mono">+ sendFolderAsync(...) : void</text>
+  <text x="724" y="424.5" class="label-mono">- runFolderStream(...) : void</text>
+  <rect x="370" y="526" width="275" height="164" fill="#f0f9ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="507.5" y="541" class="box-title">DiscoveryService</text>
+  <line x1="370" y1="549" x2="645" y2="549" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="379" y="564" class="label-mono">- m_socket : QUdpSocket*</text>
+  <text x="379" y="578.5" class="label-mono">- m_beaconTimer : QTimer*</text>
+  <text x="379" y="593.0" class="label-mono">- m_pruneTimer : QTimer*</text>
+  <text x="379" y="607.5" class="label-mono">- m_nodes : map&lt;QString, Node&gt;</text>
+  <line x1="370" y1="616.0" x2="645" y2="616.0" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="379" y="630.0" class="label-mono">+ start(alias, ip, port, keys) : void</text>
+  <text x="379" y="644.5" class="label-mono">+ stop() : void</text>
+  <text x="379" y="659.0" class="label-mono">+ sendBeaconNow() : void</text>
+  <text x="379" y="673.5" class="label-mono">- onReadyRead() : void</text>
+  <rect x="715" y="526" width="275" height="164" fill="#faf5ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="852.5" y="541" class="box-title">ProfileVault</text>
+  <line x1="715" y1="549" x2="990" y2="549" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="724" y="564" class="label-mono">- m_unlocked : bool</text>
+  <text x="724" y="578.5" class="label-mono">- m_identity : IdentityKeyPair</text>
+  <text x="724" y="593.0" class="label-mono">- m_friends : vector&lt;SavedFriend&gt;</text>
+  <text x="724" y="607.5" class="label-mono">- m_chatHistory : QHash</text>
+  <line x1="715" y1="616.0" x2="990" y2="616.0" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="724" y="630.0" class="label-mono">+ createProfile(name, pass) : bool</text>
+  <text x="724" y="644.5" class="label-mono">+ unlockProfile(id, pass) : bool</text>
+  <text x="724" y="659.0" class="label-mono">+ exportCurrentVault(path) : bool</text>
+  <text x="724" y="673.5" class="label-mono">+ save() : bool</text>
+  <rect x="52" y="796" width="315" height="160" fill="#fff7ed" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="209.5" y="811" class="box-title">WinDrop::Net::Packet</text>
+  <line x1="52" y1="819" x2="367" y2="819" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="834" class="label-mono">+ header : PacketHeader</text>
+  <text x="61" y="848.5" class="label-mono">+ payload : vector&lt;uint8_t&gt;</text>
+  <line x1="52" y1="857.0" x2="367" y2="857.0" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="61" y="871.0" class="label-mono">+ setPayload(data : span) : void</text>
+  <text x="61" y="885.5" class="label-mono">+ detectCategory(name) : FileCategory</text>
+  <text x="61" y="900.0" class="label-mono">+ makeFileRequest(...) : Packet</text>
+  <text x="61" y="914.5" class="label-mono">+ makeChunk(idx, bytes) : Packet</text>
+  <text x="61" y="929.0" class="label-mono">+ serialize() : vector&lt;uint8_t&gt;</text>
+  <rect x="430" y="796" width="275" height="160" fill="#fff7ed" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="567.5" y="811" class="stereo">«struct»</text>
+  <text x="567.5" y="826" class="box-title">PacketHeader</text>
+  <line x1="430" y1="834" x2="705" y2="834" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="439" y="849" class="label-mono">+ magic : uint16_t = 0x5744</text>
+  <text x="439" y="863.5" class="label-mono">+ version : uint8_t = 3</text>
+  <text x="439" y="878.0" class="label-mono">+ targetMode : TargetMode</text>
+  <text x="439" y="892.5" class="label-mono">+ type : PacketType</text>
+  <text x="439" y="907.0" class="label-mono">+ reserved : uint16_t</text>
+  <text x="439" y="921.5" class="label-mono">+ payloadSize : uint64_t</text>
+  <rect x="760" y="796" width="355" height="160" fill="#faf5ff" stroke="#1f2937" stroke-width="1.5" filter="url(#shadow)"/>
+  <text x="937.5" y="811" class="stereo">«utility»</text>
+  <text x="937.5" y="826" class="box-title">CryptoEngine</text>
+  <line x1="760" y1="834" x2="1115" y2="834" stroke="#1f2937" stroke-width="1.1"/>
+  <line x1="760" y1="843" x2="1115" y2="843" stroke="#1f2937" stroke-width="1.1"/>
+  <text x="769" y="857" class="label-mono">+ generateIdentity(outId) : bool</text>
+  <text x="769" y="871.5" class="label-mono">+ signData(priv, data) : QByteArray</text>
+  <text x="769" y="886.0" class="label-mono">+ verifySignature(pub, data, sig) : bool</text>
+  <text x="769" y="900.5" class="label-mono">+ encryptVault(plain, pass) : QByteArray</text>
+  <text x="769" y="915.0" class="label-mono">+ computeSafetyCode(pubA, pubB) : QString</text>
+  <text x="769" y="929.5" class="label-mono">+ sha256(data : QByteArray) : QByteArray</text>
+  <path d="M 52 235 L 24 235 L 24 103 L 50 103" fill="none" stroke="#1f2937" stroke-width="1.4" marker-end="url(#arrow-generalize)"/>
+  <line x1="52" y1="325" x2="24" y2="325" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="52" y1="415" x2="24" y2="415" stroke="#1f2937" stroke-width="1.4"/>
+  <path d="M 52 511 L 24 511 L 24 235" fill="none" stroke="#1f2937" stroke-width="1.4"/>
+  <path d="M 415 178 L 336 178 L 336 511 L 312 511" fill="none" stroke="#1f2937" stroke-width="1.4" marker-start="url(#diamond-comp)"/>
+  <line x1="336" y1="235" x2="312" y2="235" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="336" y1="325" x2="312" y2="325" stroke="#1f2937" stroke-width="1.4"/>
+  <line x1="336" y1="415" x2="312" y2="415" stroke="#1f2937" stroke-width="1.4"/>
+  <text x="320" y="229" class="mult">1</text>
+  <line x1="490" y1="232" x2="490" y2="306" stroke="#1f2937" stroke-width="1.5" marker-start="url(#diamond-comp)"/>
+  <text x="498" y="297" class="mult">1</text>
+  <path d="M 625 232 L 625 268 L 664 268 L 664 496 L 508 496 L 508 526" fill="none" stroke="#1f2937" stroke-width="1.4" marker-start="url(#diamond-comp)"/>
+  <text x="516" y="519" class="mult">1</text>
+  <path d="M 715 232 L 715 268 L 694 268 L 694 496 L 852 496 L 852 526" fill="none" stroke="#1f2937" stroke-width="1.4" marker-start="url(#diamond-comp)"/>
+  <text x="860" y="519" class="mult">1</text>
+  <line x1="855" y1="232" x2="855" y2="306" stroke="#1f2937" stroke-width="1.5" marker-start="url(#diamond-comp)"/>
+  <text x="863" y="297" class="mult">1</text>
+  <line x1="1187" y1="200" x2="1187" y2="246" stroke="#1f2937" stroke-width="1.5" marker-start="url(#diamond-comp)"/>
+  <text x="1196" y="236" class="mult">0..*</text>
+  <line x1="367" y1="876" x2="430" y2="876" stroke="#1f2937" stroke-width="1.5" marker-start="url(#diamond-comp)"/>
+  <text x="414" y="868" class="mult">1</text>
+  <path d="M 370 442 L 350 442 L 350 756 L 210 756 L 210 794" fill="none" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <path d="M 715 456 L 680 456 L 680 756 L 350 756" fill="none" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4"/>
+  <text x="278" y="748" class="stereo">«use»</text>
+  <path d="M 555 690 L 555 724 L 825 724 L 825 794" fill="none" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <text x="745" y="716" class="stereo">«use» Ed25519</text>
+  <line x1="920" y1="690" x2="920" y2="794" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <text x="975" y="746" class="stereo">«use» ChaCha20</text>
+  <line x1="925" y1="126" x2="1033" y2="126" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <text x="979" y="118" class="stereo">«use»</text>
+  <path d="M 990 402 L 1012 402 L 1012 165 L 1033 165" fill="none" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <text x="1020" y="406" class="stereo" style="text-anchor: start;">«use» AuditLogger::log()</text>
+  <path d="M 182 554 L 182 708 L 32 708 L 32 978 L 1358 978 L 1358 126 L 1342 126" fill="none" stroke="#1f2937" stroke-width="1.3" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+  <text x="1225" y="971" class="stereo">«observe» AuditLogModel -> AuditLogger</text>
+  <rect x="26" y="1002" width="1328" height="36" rx="6" fill="#f9fafb" stroke="#d1d5db" stroke-width="1.1"/>
+  <text x="40" y="1024" class="label-bold" fill="#374151">Условные обозначения:</text>
+  <line x1="204.0" y1="1020" x2="240.0" y2="1020" stroke="#1f2937" stroke-width="1.5" marker-start="url(#diamond-comp)"/>
+  <text x="250.0" y="1024" class="label">композиция (владение)</text>
+  <line x1="488.5" y1="1020" x2="522.5" y2="1020" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow-generalize)"/>
+  <text x="532.5" y="1024" class="label">наследование (обобщение)</text>
+  <line x1="773.0" y1="1020" x2="807.0" y2="1020" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrow-open)"/>
+  <text x="817.0" y="1024" class="label">зависимость («use» / «observe»)</text>
+  <text x="1057.5" y="1024" class="label-mono" font-weight="700" text-anchor="start">1, 0..*</text>
+  <text x="1123.3" y="1024" class="label">кратность связи</text>
+</svg>
